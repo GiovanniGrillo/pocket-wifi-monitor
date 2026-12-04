@@ -34,10 +34,13 @@
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.33);}
   *{box-sizing:border-box;}
   html{scroll-behavior:smooth;}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;transition:background-color .45s ease,color .45s ease;}
   .num,.big,.v,.hero-num,.mono,.kpi-v{font-variant-numeric:tabular-nums;}
   .mono{font-family:var(--mono);}
   a{color:inherit;text-decoration:none;}
+  .sidebar,.topbar,.overview-range,.side-foot,.pill,.banner,.kpi,.card,.menu,.charttip,.status-options,.iconbtn,.pager button,.scrim{
+    transition:background-color .45s ease,color .45s ease,border-color .45s ease,box-shadow .45s ease;
+  }
 
   /* ---- shell: sidebar + content ---- */
   .shell{display:flex;min-height:100dvh;}
@@ -99,8 +102,8 @@
 
   /* ---- KPI row ---- */
   .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px;}
-  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px;}
-  .kpi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .kpi{display:flex;flex-direction:column;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px;}
+  .kpi-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-height:17px;}
   .kpi-l{font-size:11px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.5px;}
   .kpi-v{font-size:27px;font-weight:800;letter-spacing:-.8px;margin-top:7px;}
   .kpi-v small{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:0;}
@@ -155,6 +158,7 @@
   .q.q-none{color:var(--faint);}
   .btn-wide{margin-top:14px;width:100%;justify-content:center;}
   .settings-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;align-items:start;}
+  .settings-cols>div:first-child{align-self:center;text-align:center;}
   @media (max-width:980px){.settings-cols{grid-template-columns:1fr;}}
 
   /* charts */
@@ -220,6 +224,9 @@
   .side-pref{font:inherit;font-size:12px;font-weight:600;color:var(--faint);background:none;border:0;padding:0 4px;cursor:pointer;transition:color .15s;line-height:1;display:inline-flex;align-items:center;justify-content:center;min-width:22px;}
   .side-pref:hover{color:var(--ink);}
   .side-pref svg{display:block;}
+  @media (prefers-reduced-motion:reduce){
+    body,.sidebar,.topbar,.overview-range,.side-foot,.pill,.banner,.kpi,.card,.menu,.charttip,.status-options,.iconbtn,.pager button,.scrim{transition:none;}
+  }
 </style>
 </head>
 <body>
@@ -690,6 +697,13 @@ function renderMix(h){
 
 /* ---------- recent-samples table ---------- */
 const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+/* a compacted run (many near-identical samples folded into one row): show its end and count */
+function runSuffix(r){
+  if(!r.n||r.n<2) return "";
+  const e=r.t_end?new Date(r.t_end).toLocaleTimeString(lang,{hour:"2-digit",minute:"2-digit"}):"";
+  const tip=lang==="it"?`${r.n} campioni simili fusi in uno`:`${r.n} similar samples merged into one`;
+  return ` <span title="${tip}" style="opacity:.6">${e?"→ "+e+" ":""}×${r.n}</span>`;
+}
 function statusOf(r){ if(r.http_ok===false) return "offline"; if(r.rsrp==null||r.rsrp==="") return "nosignal"; return "online"; }
 function renderTable(){
   if(!recent){ return; }
@@ -701,7 +715,7 @@ function renderTable(){
   const stLbl={online:tr().st_online,nosignal:tr().st_nosignal,offline:tr().st_offline};
   const stCls={online:"b-ok",nosignal:"b-warn",offline:"b-bad"};
   $("tblBody").innerHTML = slice.length ? slice.map(r=>{ const st=statusOf(r); const d=new Date(r.t);
-      const time=d.toLocaleString(lang,{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+      const time=d.toLocaleString(lang,{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})+runSuffix(r);
       return `<tr><td class="mono">${time}</td><td>${r.operator?esc(r.operator):"—"}</td><td>${r.band?esc(r.band):"—"}</td>`
         +`<td class="mono">${r.rsrp!=null&&r.rsrp!==""?r.rsrp+" dBm":"—"}</td>`
         +`<td class="mono">${r.http??(r.http_ok===false?"FAIL":"—")}</td>`

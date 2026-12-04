@@ -11,4 +11,13 @@ if [[ -z "${POCKET_WIFI_TOKEN:-}" ]]; then
   exit 1
 fi
 
-exec python3 collector.py --token "$POCKET_WIFI_TOKEN"
+# Tailscale resta spento di default (risparmio batteria): lo accendiamo solo
+# per la durata del collector e lo spegniamo all'uscita (anche con Ctrl+C).
+if ! systemctl is-active --quiet tailscaled; then
+  sudo systemctl start tailscaled
+  trap 'sudo systemctl stop tailscaled' EXIT
+  # attende che il nodo sia di nuovo collegato alla tailnet
+  for _ in $(seq 20); do tailscale status >/dev/null 2>&1 && break; sleep 0.5; done
+fi
+
+python3 collector.py --token "$POCKET_WIFI_TOKEN"

@@ -405,7 +405,9 @@ def flush_outbox(collector: str, token: str):
             if not batch and consumed == 0:
                 break
             if batch:
-                ok, resp = post(collector, token, batch)
+                # generous timeout: a batch that times out is sent again, and on a
+                # slow link that used to snowball into the same data many times over
+                ok, resp = post(collector, token, batch, timeout_s=60)
                 if not ok:
                     break      # leave cursor put; retry next cycle
                 if isinstance(resp, dict):
