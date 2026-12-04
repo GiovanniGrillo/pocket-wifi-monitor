@@ -17,6 +17,7 @@ forwarding. Then:
 A shared --token must match the phone agent's, so only your phone can post.
 """
 import argparse
+import bisect
 import csv
 import glob
 import json
@@ -144,29 +145,43 @@ def _save_control():
         pass
 
 
-def _append(fields: dict):
-    """Persist one sample. JSONL keeps the full schema; CSV uses the column
-    order fixed by the first sample of the day (extra keys still go to JSONL)."""
+_csv_columns = {}   # csv path -> column list, so a batch doesn't re-read .columns per sample
+
+
+def _append_many(items: list):
+    """Persist a batch of samples with one open per file. JSONL keeps the full
+    schema; CSV uses the column order fixed by the first sample of the day
+    (extra keys still go to JSONL)."""
+    if not items:
+        return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     day = datetime.now(timezone.utc).strftime("%Y%m%d")
     jsonl = DATA_DIR / f"remote_{day}.jsonl"
     csv_path = DATA_DIR / f"remote_{day}.csv"
     with jsonl.open("a") as f:
-        f.write(json.dumps(fields, ensure_ascii=False) + "\n")
+        f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items))
     new = not csv_path.exists()
     if new:
-        columns = ["timestamp"] + [k for k in fields if k != "timestamp"]
+        columns = ["timestamp"] + [k for k in items[0] if k != "timestamp"]
         csv_path.with_suffix(".columns").write_text(json.dumps(columns))
+        _csv_columns[str(csv_path)] = columns
     else:
-        try:
-            columns = json.loads(csv_path.with_suffix(".columns").read_text())
-        except OSError:
-            columns = ["timestamp"] + [k for k in fields if k != "timestamp"]
+        columns = _csv_columns.get(str(csv_path))
+        if columns is None:
+            try:
+                columns = json.loads(csv_path.with_suffix(".columns").read_text())
+            except (OSError, ValueError):
+                columns = ["timestamp"] + [k for k in items[0] if k != "timestamp"]
+            _csv_columns[str(csv_path)] = columns
     with csv_path.open("a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         if new:
             w.writeheader()
-        w.writerow(fields)
+        w.writerows(items)
+
+
+def _append(fields: dict):
+    _append_many([fields])
 
 
 def _parse_ts(s):
@@ -177,38 +192,258 @@ def _parse_ts(s):
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _load_samples(days: int):
-    """All stored samples within the last `days`, oldest first, de-duplicated
-    by (source, timestamp) so the phone's catch-up re-sends never double-count."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+# ---------------------------------------------------------------------------
+# In-memory store. Every stored sample is read from disk ONCE at startup and
+# then kept here, de-duplicated by (source, timestamp): /history and /recent no
+# longer re-parse hundreds of MB on every call, and the phone's catch-up
+# re-sends are dropped at the door instead of being written again.
+# ---------------------------------------------------------------------------
+_store_lock = threading.RLock()
+_samples = []          # [(datetime, dict)], oldest first
+_seen = set()          # (source, timestamp) of every stored record
+_store = {"loaded": False, "version": 0}
+_hist_cache = {}       # days -> (version, computed_at, result)
+
+
+def _key(d):
+    return (d.get("source"), d.get("timestamp"))
+
+
+def _read_file(path):
     out = []
-    seen = set()
-    for path in sorted(glob.glob(str(DATA_DIR / "remote_*.jsonl"))):
-        try:
-            with open(path) as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        d = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(d, dict):
-                        continue
-                    d = _clean(d)
-                    dt = _parse_ts(d.get("timestamp"))
-                    if dt is None or dt < cutoff:
-                        continue
-                    key = (d.get("source"), d.get("timestamp"))
-                    if key in seen:
-                        continue
-                    seen.add(key)
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                d = _clean(d)
+                dt = _parse_ts(d.get("timestamp"))
+                if dt is not None:
                     out.append((dt, d))
-        except OSError:
-            continue
-    out.sort(key=lambda x: x[0])
+    except OSError:
+        pass
     return out
+
+
+def _ensure_loaded(force=False):
+    """Load every remote_*.jsonl into memory (once), de-duplicated."""
+    with _store_lock:
+        if _store["loaded"] and not force:
+            return
+        _samples.clear()
+        _seen.clear()
+        for path in sorted(glob.glob(str(DATA_DIR / "remote_*.jsonl"))):
+            for dt, d in _read_file(path):
+                k = _key(d)
+                if k in _seen:
+                    continue
+                _seen.add(k)
+                _samples.append((dt, d))
+        _samples.sort(key=lambda x: x[0])
+        _store["loaded"] = True
+        _store["version"] += 1
+        _hist_cache.clear()
+
+
+def _store_add(items: list, persist=None) -> list:
+    """Add freshly received samples and return only the new ones. `persist`
+    is called with them first: if it raises, nothing is added (so the phone's
+    retry is not mistaken for a duplicate)."""
+    with _store_lock:
+        _ensure_loaded()
+        fresh, keys = [], set()
+        for d in items:
+            k = _key(d)
+            if k in _seen or k in keys or _parse_ts(d.get("timestamp")) is None:
+                continue
+            keys.add(k)
+            fresh.append(d)
+        if persist is not None:
+            persist(fresh)
+        for d in fresh:
+            dt = _parse_ts(d.get("timestamp"))
+            _seen.add(_key(d))
+            if _samples and dt < _samples[-1][0]:
+                bisect.insort(_samples, (dt, d), key=lambda x: x[0])
+            else:
+                _samples.append((dt, d))
+        if fresh:
+            _store["version"] += 1
+        return fresh
+
+
+def _load_samples(days: int):
+    """All stored samples within the last `days`, oldest first (a snapshot)."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    with _store_lock:
+        _ensure_loaded()
+        i = bisect.bisect_left(_samples, cutoff, key=lambda x: x[0])
+        return _samples[i:]
+
+
+def _w(d) -> int:
+    """How many raw samples a stored record stands for (compacted runs > 1)."""
+    try:
+        return max(1, int(d.get("n", 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _wmedian(pairs):
+    """Weighted median of [(value, weight)]; None when empty."""
+    pairs = sorted((v, w) for v, w in pairs if v is not None)
+    tot = sum(w for _, w in pairs)
+    if not tot:
+        return None
+    half, acc = tot / 2, 0
+    for i, (v, w) in enumerate(pairs):
+        acc += w
+        if acc > half:
+            return v
+        if acc == half:   # even split: mean of the two middle values
+            return (v + pairs[i + 1][0]) / 2
+    return pairs[-1][0]
+
+
+# ---------------------------------------------------------------------------
+# Compaction: consecutive samples that say the same thing (same cell, band,
+# quality and connectivity, RSRP/RSRQ within a couple of dB) are folded into a
+# single record carrying `n` (how many samples), `t_end` and min/max. A run
+# never crosses a local-hour boundary, so the per-hour and per-day stats stay
+# exact; only very recent data (the live table) is kept raw.
+# ---------------------------------------------------------------------------
+COMPACT_KEEP_RAW_H = 6      # the last hours stay sample-by-sample
+COMPACT_TOL_DB = 2          # RSRP/RSRQ wiggle still counted as "the same"
+COMPACT_MAX_GAP_S = 300     # a hole longer than this ends a run
+_SAME_FIELDS = ("source", "operator", "network_type", "sig_band", "sig_cell_id",
+                "sig_pci", "sig_quality", "http_ok", "connection_status")
+
+
+def _num_or_none(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _same_run(ref, ref_dt, prev_end, d, dt):
+    if not _is_signal_sample(d) or not _is_signal_sample(ref):
+        return False
+    if any(ref.get(k) != d.get(k) for k in _SAME_FIELDS):
+        return False
+    if (dt - prev_end).total_seconds() > COMPACT_MAX_GAP_S:
+        return False
+    a, b = ref_dt.astimezone(), dt.astimezone()
+    if (a.date(), a.hour, a.utcoffset()) != (b.date(), b.hour, b.utcoffset()):  # DST repeats an hour
+        return False
+    for k in ("sig_rsrp", "sig_rsrq"):
+        x, y = _num_or_none(ref.get(k)), _num_or_none(d.get(k))
+        if (x is None) != (y is None):
+            return False
+        if x is not None and abs(x - y) > COMPACT_TOL_DB:
+            return False
+    return True
+
+
+def _merge_run(run):
+    """Fold [(dt, d)] into one record (a single sample is returned untouched)."""
+    if len(run) == 1:
+        return run[0]
+    first, last = run[0][1], run[-1][1]
+    m = dict(first)
+    m["n"] = sum(_w(d) for _, d in run)
+    m["t_end"] = last.get("t_end") or last.get("timestamp")
+    for k in ("sig_rsrp", "sig_rsrq", "sig_sinr", "http_ms"):
+        med = _wmedian([(_num_or_none(d.get(k)), _w(d)) for _, d in run])
+        if med is not None:
+            m[k] = round(med, 1) if k == "http_ms" else int(round(med))
+    rs = [(_num_or_none(d.get("rsrp_min", d.get("sig_rsrp"))), _num_or_none(d.get("rsrp_max", d.get("sig_rsrp"))))
+          for _, d in run]
+    lows = [a for a, _ in rs if a is not None]
+    highs = [b for _, b in rs if b is not None]
+    if lows:
+        m["rsrp_min"], m["rsrp_max"] = min(lows), max(highs)
+    for k in ("batt_pct", "batt_temp", "batt_health", "batt_plugged", "agent_uptime_s", "http_code"):
+        if k in last:
+            m[k] = last[k]
+    if any(d.get("batt_warn") for _, d in run):
+        m["batt_warn"] = 1
+    return run[0][0], m
+
+
+def _compact_list(samples):
+    out, run, end = [], [], None
+    for dt, d in samples:
+        if run and _same_run(run[0][1], run[0][0], end, d, dt):
+            run.append((dt, d))
+        else:
+            if run:
+                out.append(_merge_run(run))
+            run = [(dt, d)]
+        end = _parse_ts(d.get("t_end")) or dt
+    if run:
+        out.append(_merge_run(run))
+    return out
+
+
+def _rewrite_files(backup_dir=None):
+    """Write the in-memory store back as one jsonl per sample day (UTC) and
+    drop the old files: moved to `backup_dir` if given, else deleted."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    by_day = {}
+    for dt, d in _samples:
+        by_day.setdefault(dt.astimezone(timezone.utc).strftime("%Y%m%d"), []).append(d)
+    old = set(glob.glob(str(DATA_DIR / "remote_*.jsonl")))
+    if backup_dir is not None:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        for path in sorted(glob.glob(str(DATA_DIR / "remote_*.*"))):
+            shutil.move(path, backup_dir / Path(path).name)
+        _csv_columns.clear()
+        old = set()
+    written = set()
+    for day, recs in by_day.items():
+        path = DATA_DIR / f"remote_{day}.jsonl"
+        tmp = path.with_suffix(".jsonl.tmp")
+        with tmp.open("w") as f:
+            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
+        tmp.replace(path)
+        written.add(str(path))
+    for path in old - written:
+        try:
+            Path(path).unlink()
+        except OSError:
+            pass
+
+
+def compact(keep_raw_hours=COMPACT_KEEP_RAW_H, backup_dir=None):
+    """Compact everything older than `keep_raw_hours` and rewrite the files.
+    Returns (records before, records after)."""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=keep_raw_hours)
+    with _store_lock:
+        _ensure_loaded()
+        before = len(_samples)
+        i = bisect.bisect_left(_samples, cutoff, key=lambda x: x[0])
+        old = _compact_list(_samples[:i])
+        _samples[:i] = old
+        _rewrite_files(backup_dir)
+        _store["version"] += 1
+        _hist_cache.clear()
+        return before, len(_samples)
+
+
+def _compactor(every_min=30):
+    while True:
+        time.sleep(every_min * 60)
+        try:
+            b, a = compact()
+            if a < b:
+                print(f"[compattatore] {b} → {a} record")
+        except Exception as e:  # noqa: BLE001 - never kill the server
+            print(f"[compattatore] errore: {e}")
 
 
 _TEXT_FIELDS = ("source", "timestamp", "operator", "network_type", "sig_band", "connection_status",
@@ -246,38 +481,26 @@ def _is_signal_sample(d: dict) -> bool:
 def _seed_latest():
     """After a restart, remember the last stored sample so the dashboard can
     say how long ago the phone was last heard from instead of showing '—'."""
-    files = sorted(glob.glob(str(DATA_DIR / "remote_*.jsonl")))
-    for path in reversed(files):
-        try:
-            with open(path) as f:
-                lines = [ln for ln in f if ln.strip()]
-        except OSError:
-            continue
-        for line in reversed(lines):
-            try:
-                d = json.loads(line)
-            except ValueError:
+    with _store_lock:
+        _ensure_loaded()
+        for dt, d in reversed(_samples):
+            if d.get("kind") == "stress_result":
                 continue
-            if not isinstance(d, dict) or d.get("kind") == "stress_result":
-                continue
-            d = _clean(d)
-            ts = _parse_ts(d.get("timestamp"))
-            if ts is None:
-                continue
-            _latest["ts"], _latest["fields"] = ts, d
+            _latest["ts"], _latest["fields"] = _parse_ts(d.get("t_end")) or dt, d
             _latest["source"] = str(d.get("source", "phone"))
             return
 
 
 def _recent(n: int, days: int = 2, with_total: bool = False):
-    """The last `n` stored samples, newest first, compacted for the UI table.
+    """The last `n` stored records, newest first, compacted for the UI table.
+    A compacted run is one row with `n` (samples) and `t_end`.
 
-    With `with_total`, returns (rows, how many samples the window holds)."""
+    With `with_total`, returns (rows, how many rows the window holds)."""
+    sig = [d for _dt, d in _load_samples(days) if _is_signal_sample(d)]
+    total = len(sig)
     rows = []
-    for _dt, d in _load_samples(days):
-        if not _is_signal_sample(d):
-            continue
-        rows.append({
+    for d in reversed(sig[-n:]):
+        row = {
             "t": d.get("timestamp"),
             "operator": d.get("operator"),
             "net": d.get("network_type"),
@@ -290,9 +513,11 @@ def _recent(n: int, days: int = 2, with_total: bool = False):
             "http_ok": d.get("http_ok"),
             "batt": d.get("batt_pct"),
             "temp": d.get("batt_temp"),
-        })
-    rows.reverse()
-    return (rows[:n], len(rows)) if with_total else rows[:n]
+        }
+        if _w(d) > 1:
+            row["n"], row["t_end"] = _w(d), d.get("t_end")
+        rows.append(row)
+    return (rows, total) if with_total else rows
 
 
 def _conclusions(h: dict) -> list:
@@ -331,24 +556,49 @@ def _conclusions(h: dict) -> list:
     return c
 
 
+def _rsrp(d):
+    v = d.get("sig_rsrp")
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
 def _history(days: int) -> dict:
-    samples = [(dt, d) for dt, d in _load_samples(days) if _is_signal_sample(d)]
-    h = {"window_days": days, "n": len(samples)}
+    """Aggregates for the stats page, cached until new data arrives (or 20 s)."""
+    now = time.monotonic()
+    with _store_lock:
+        ver = _store["version"]
+        hit = _hist_cache.get(days)
+        if hit and hit[0] == ver and now - hit[1] < 20:
+            return hit[2]
+    h = _compute_history(days)
+    with _store_lock:
+        _hist_cache[days] = (ver, now, h)
+    return h
+
+
+def _compute_history(days: int) -> dict:
+    allrecs = _load_samples(days)
+    samples = [(dt, d) for dt, d in allrecs if _is_signal_sample(d)]
+    n = sum(_w(d) for _, d in samples)
+    h = {"window_days": days, "n": n, "records": len(samples)}
     if not samples:
         h.update({"rsrp": {}, "quality_pct": {}, "series": [], "conclusions": _conclusions(h)})
         return h
 
-    first, last = samples[0][0], samples[-1][0]
+    first = samples[0][0]
+    last = max(_parse_ts(samples[-1][1].get("t_end")) or samples[-1][0], samples[-1][0])
     span_h = (last - first).total_seconds() / 3600
     h["first"], h["last"] = first.isoformat(), last.isoformat()
     h["span_hours"] = round(span_h, 1)
     h["days_covered"] = round(span_h / 24, 1)
 
-    rsrps = [int(d["sig_rsrp"]) for _, d in samples if str(d.get("sig_rsrp", "")).lstrip("-").isdigit()]
-    if rsrps:
-        h["rsrp"] = {"min": min(rsrps), "max": max(rsrps),
-                     "median": round(statistics.median(rsrps)),
-                     "mean": round(statistics.mean(rsrps))}
+    rw = [(_rsrp(d), _w(d)) for _, d in samples if _rsrp(d) is not None]
+    if rw:
+        lows = [d.get("rsrp_min", _rsrp(d)) for _, d in samples if _rsrp(d) is not None]
+        highs = [d.get("rsrp_max", _rsrp(d)) for _, d in samples if _rsrp(d) is not None]
+        tot = sum(w for _, w in rw)
+        h["rsrp"] = {"min": min(lows), "max": max(highs),
+                     "median": round(_wmedian(rw)),
+                     "mean": round(sum(v * w for v, w in rw) / tot)}
     else:
         h["rsrp"] = {}
 
@@ -356,67 +606,87 @@ def _history(days: int) -> dict:
     for _, d in samples:
         q = d.get("sig_quality")
         if q in qcount:
-            qcount[q] += 1
+            qcount[q] += _w(d)
     qtot = sum(qcount.values()) or 1
     h["quality_counts"] = qcount
     h["quality_pct"] = {q: round(100 * qcount[q] / qtot) for q in QUALITY_ORDER}
     h["pct_ok_quality"] = round(100 * (qcount["fair"] + qcount["good"] + qcount["excellent"]) / qtot)
 
-    oks = sum(1 for _, d in samples if d.get("http_ok") is True)
-    h["uplink_ok_pct"] = round(100 * oks / len(samples))
-    httpms = [float(d["http_ms"]) for _, d in samples
-              if isinstance(d.get("http_ms"), (int, float)) and d.get("http_ok") is True]
-    h["http_ms_median"] = round(statistics.median(httpms), 1) if httpms else None
+    oks = sum(_w(d) for _, d in samples if d.get("http_ok") is True)
+    h["uplink_ok_pct"] = round(100 * oks / n)
+    ms = _wmedian([(float(d["http_ms"]), _w(d)) for _, d in samples
+                   if isinstance(d.get("http_ms"), (int, float)) and d.get("http_ok") is True])
+    h["http_ms_median"] = round(ms, 1) if ms is not None else None
 
     bands = {}
     low_n = 0
-    for _, d in samples:
-        b = d.get("sig_band")
-        if b:
-            bands[b] = bands.get(b, 0) + 1
-        if str(d.get("sig_band_low")) == "1":
-            low_n += 1
-    h["bands"] = bands
-    h["band_main"] = max(bands, key=bands.get) if bands else ""
-    h["low_band_pct"] = round(100 * low_n / len(samples))
-    ops = sorted({d.get("operator") for _, d in samples if d.get("operator")})
-    h["operators"] = ops
     net_types = {}
     for _, d in samples:
+        w = _w(d)
+        b = d.get("sig_band")
+        if b:
+            bands[b] = bands.get(b, 0) + w
+        if str(d.get("sig_band_low")) == "1":
+            low_n += w
         nt = d.get("network_type")
         if nt:
-            net_types[nt] = net_types.get(nt, 0) + 1
+            net_types[nt] = net_types.get(nt, 0) + w
+    h["bands"] = bands
+    h["band_main"] = max(bands, key=bands.get) if bands else ""
+    h["low_band_pct"] = round(100 * low_n / n)
+    h["operators"] = sorted({d.get("operator") for _, d in samples if d.get("operator")})
     h["net_types"] = net_types
     h["seen_5g"] = any("NR" in k.upper() or "5G" in k.upper() for k in net_types)
 
-    # Time series, bucketed by hour (<=3 days) or by day (longer), for charting.
+    # One pass for the time series (hour/day buckets), hour-of-day and day-by-day
+    # views, all in LOCAL time. Compacted runs never cross an hour, so each
+    # record falls entirely in one bucket.
     bucket = "hour" if span_h <= 72 else "day"
-    buckets = {}
+    buckets, by_hour, bd = {}, {}, {}
     for dt, d in samples:
-        # local time, so the daily bars split days like the day-by-day view
-        lt = dt.astimezone()
-        key = lt.replace(minute=0, second=0, microsecond=0) if bucket == "hour" \
-            else lt.replace(hour=0, minute=0, second=0, microsecond=0)
-        buckets.setdefault(key, []).append(d)
-    series = []
-    for key in sorted(buckets):
-        grp = buckets[key]
-        rs = [int(x["sig_rsrp"]) for x in grp if str(x.get("sig_rsrp", "")).lstrip("-").isdigit()]
-        ok = sum(1 for x in grp if x.get("http_ok") is True)
-        series.append({
-            "t": key.isoformat(), "n": len(grp),
-            "rsrp_median": round(statistics.median(rs)) if rs else None,
-            "ok_rate": round(100 * ok / len(grp)),
-        })
-    h["bucket"] = bucket
-    h["series"] = series
+        w, r = _w(d), _rsrp(d)
+        loc = dt.astimezone()
+        q_ok = d.get("sig_quality") in ("fair", "good", "excellent")
+        up = d.get("http_ok") is True
+        key = loc.replace(minute=0, second=0, microsecond=0) if bucket == "hour" \
+            else loc.replace(hour=0, minute=0, second=0, microsecond=0)
+        for e in (buckets.setdefault(key, {"rsrp": [], "okq": 0, "up": 0, "n": 0}),
+                  by_hour.setdefault(loc.hour, {"rsrp": [], "okq": 0, "up": 0, "n": 0}),
+                  bd.setdefault(loc.date().isoformat(), {"rsrp": [], "okq": 0, "up": 0, "n": 0, "hours": {}})):
+            e["n"] += w
+            if r is not None:
+                e["rsrp"].append((r, w))
+            e["okq"] += w if q_ok else 0
+            e["up"] += w if up else 0
+        he = bd[loc.date().isoformat()]["hours"].setdefault(loc.hour, {"okq": 0, "n": 0})
+        he["n"] += w
+        he["okq"] += w if q_ok else 0
 
-    # Simple trend: median RSRP of first third vs last third of the window.
-    if len(rsrps) >= 12:
-        k = len(rsrps) // 3
-        early = statistics.median(rsrps[:k])
-        late = statistics.median(rsrps[-k:])
-        diff = round(late - early)
+    def med(e):
+        m = _wmedian(e["rsrp"])
+        return round(m) if m is not None else None
+
+    def pct(x, e):
+        return round(100 * x / e["n"]) if e["n"] else None
+
+    h["bucket"] = bucket
+    h["series"] = [{"t": k.isoformat(), "n": e["n"], "rsrp_median": med(e), "ok_rate": pct(e["up"], e)}
+                   for k, e in sorted(buckets.items())]
+
+    # Simple trend: median RSRP of first third vs last third of the window (by samples).
+    if n >= 12 and rw:
+        third = sum(w for _, w in rw) / 3
+        early, late, acc = [], [], 0
+        for v, w in rw:
+            if acc < third:
+                early.append((v, w))
+            acc += w
+        acc = 0
+        for v, w in reversed(rw):
+            if acc < third:
+                late.append((v, w))
+            acc += w
+        diff = round(_wmedian(late) - _wmedian(early))
         # Structured trend so the UI can localise it; the Italian sentence
         # below stays only for the server-side _conclusions list.
         h["trend_db"] = abs(diff)
@@ -428,59 +698,25 @@ def _history(days: int) -> dict:
             h["trend_dir"] = "flat"
             h["trend"] = "Andamento: segnale sostanzialmente stabile nel periodo."
 
-    # Breakdown by hour-of-day (LOCAL time) — reveals peak-hour congestion,
-    # e.g. whether evenings (streaming time) are the weak spot.
-    by_hour = {h24: {"rsrp": [], "okq": 0, "up": 0, "n": 0} for h24 in range(24)}
-    for dt, d in samples:
-        b = by_hour[dt.astimezone().hour]
-        b["n"] += 1
-        if str(d.get("sig_rsrp", "")).lstrip("-").isdigit():
-            b["rsrp"].append(int(d["sig_rsrp"]))
-        if d.get("sig_quality") in ("fair", "good", "excellent"):
-            b["okq"] += 1
-        if d.get("http_ok") is True:
-            b["up"] += 1
-    h["by_hour"] = [{
-        "hour": hh, "n": b["n"],
-        "rsrp_median": round(statistics.median(b["rsrp"])) if b["rsrp"] else None,
-        "ok_quality_pct": round(100 * b["okq"] / b["n"]) if b["n"] else None,
-        "uplink_ok_pct": round(100 * b["up"] / b["n"]) if b["n"] else None,
-    } for hh, b in sorted(by_hour.items())]
+    # Breakdown by hour-of-day — reveals peak-hour congestion.
+    empty = {"rsrp": [], "okq": 0, "up": 0, "n": 0}
+    h["by_hour"] = [{"hour": hh, "n": e["n"], "rsrp_median": med(e),
+                     "ok_quality_pct": pct(e["okq"], e), "uplink_ok_pct": pct(e["up"], e)}
+                    for hh, e in ((hh, by_hour.get(hh, empty)) for hh in range(24))]
 
-    # Per-day aggregates (LOCAL date), each with its own 24h quality profile —
-    # powers the scrollable "day by day" view on the stats page.
-    bd = {}
-    for dt, d in samples:
-        loc = dt.astimezone()
-        day = loc.date().isoformat()
-        e = bd.setdefault(day, {"rsrp": [], "okq": 0, "up": 0, "n": 0, "hours": {}})
-        e["n"] += 1
-        if str(d.get("sig_rsrp", "")).lstrip("-").isdigit():
-            e["rsrp"].append(int(d["sig_rsrp"]))
-        q_ok = d.get("sig_quality") in ("fair", "good", "excellent")
-        if q_ok:
-            e["okq"] += 1
-        if d.get("http_ok") is True:
-            e["up"] += 1
-        he = e["hours"].setdefault(loc.hour, {"okq": 0, "n": 0})
-        he["n"] += 1
-        if q_ok:
-            he["okq"] += 1
+    # Per-day aggregates, each with its own 24h quality profile.
     h["by_day"] = [{
-        "date": day,
-        "n": e["n"],
-        "rsrp_median": round(statistics.median(e["rsrp"])) if e["rsrp"] else None,
-        "ok_quality_pct": round(100 * e["okq"] / e["n"]) if e["n"] else None,
-        "uplink_ok_pct": round(100 * e["up"] / e["n"]) if e["n"] else None,
-        "hours": [round(100 * e["hours"][hh]["okq"] / e["hours"][hh]["n"]) if hh in e["hours"] and e["hours"][hh]["n"] else None
-                  for hh in range(24)],
+        "date": day, "n": e["n"], "rsrp_median": med(e),
+        "ok_quality_pct": pct(e["okq"], e), "uplink_ok_pct": pct(e["up"], e),
+        "hours": [round(100 * e["hours"][hh]["okq"] / e["hours"][hh]["n"])
+                  if hh in e["hours"] and e["hours"][hh]["n"] else None for hh in range(24)],
     } for day, e in sorted(bd.items())]
 
     # Rough data-usage estimate for the window: stress tests (the big, known
     # cost) + a small per-sample overhead for the continuous monitoring.
-    stress_mb = sum(float(d["data_mb"]) for _, d in samples
+    stress_mb = sum(float(d["data_mb"]) for _, d in allrecs
                     if d.get("kind") == "stress_result" and isinstance(d.get("data_mb"), (int, float)))
-    agent_mb = len(samples) * 0.003   # ~3 KB per cycle (POST + 204 check), estimate
+    agent_mb = n * 0.003   # ~3 KB per cycle (POST + 204 check), estimate
     h["data_stress_mb"] = round(stress_mb, 1)
     h["data_used_mb"] = round(stress_mb + agent_mb, 1)
 
@@ -497,12 +733,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, code, body: bytes, ctype: str):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # Il browser ha chiuso la connessione prima della fine
+            # (ricarica, cambio pagina, polling interrotto): innocuo.
+            self.close_connection = True
 
     def _authorized(self):
         if not self.token:
@@ -577,11 +818,13 @@ class Handler(BaseHTTPRequestHandler):
         if not items:
             self._send(400, b"want object or array", "text/plain")
             return
+        for it in items:
+            it.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
         with _lock:
             try:
-                for it in items:
-                    it.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
-                    _append(it)
+                # catch-up re-sends of samples we already hold are acked but not stored again
+                fresh = _store_add(items, persist=_append_many)
+                for it in fresh:
                     if it.get("kind") == "stress_result":
                         _last_stress = it
                         pend = _control.get("stress")
@@ -599,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
                 _latest["source"] = str(last.get("source", "phone"))
             resp = {"ok": True, "n": len(items), "stop": bool(_control.get("stop")),
                     "stress": _control.get("stress")}
-        _check_alerts(items)
+        _check_alerts(fresh)
         self._send(200, json.dumps(resp).encode(), "application/json")
 
     def do_GET(self):
@@ -632,8 +875,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 days = 30
             days = max(1, min(days, 365))
-            with _lock:
-                data = _history(days)
+            data = _history(days)   # computed outside _lock: ingest never waits on it
             self._send(200, json.dumps(data, ensure_ascii=False).encode(),
                        "application/json; charset=utf-8")
             return
@@ -652,12 +894,11 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 days = 2
             days = max(1, min(days, 365))
-            with _lock:
-                if "meta" in q:
-                    rows, total = _recent(n, days, with_total=True)
-                    rows = {"total": total, "rows": rows}
-                else:
-                    rows = _recent(n, days)
+            if "meta" in q:
+                rows, total = _recent(n, days, with_total=True)
+                rows = {"total": total, "rows": rows}
+            else:
+                rows = _recent(n, days)
             self._send(200, json.dumps(rows, ensure_ascii=False).encode(),
                        "application/json; charset=utf-8")
             return
@@ -735,6 +976,8 @@ def main():
                     help="ore locali per stress test automatici, es. '13,21' (vuoto = off)")
     ap.add_argument("--auto-stress-mb", type=int, default=50,
                     help="budget MB per ogni stress test automatico (default 50)")
+    ap.add_argument("--no-compact", action="store_true",
+                    help="non fondere i campioni simili (tieni ogni campione grezzo)")
     args = ap.parse_args()
 
     if args.bind not in ("127.0.0.1", "::1", "localhost") and not args.token:
@@ -745,6 +988,19 @@ def main():
     OFFLINE_MIN = args.offline_min
 
     _load_control()
+    t0 = time.monotonic()
+    print("Carico i dati salvati...", flush=True)
+    _ensure_loaded()
+    print(f"  {len(_samples)} record in {time.monotonic() - t0:.1f}s")
+    if not args.no_compact:
+        marker = DATA_DIR / ".compacted"
+        backup = None if marker.exists() else DATA_DIR / f"raw_backup_{datetime.now():%Y%m%d_%H%M}"
+        b, a = compact(backup_dir=backup)
+        if backup is not None:
+            marker.write_text(datetime.now(timezone.utc).isoformat())
+            print(f"  prima pulizia: file originali spostati in {backup.name}/ (cancellala quando ti fidi)")
+        print(f"  compattati: {b} → {a} record (campioni simili fusi, ultime {COMPACT_KEEP_RAW_H}h intatte)")
+        threading.Thread(target=_compactor, daemon=True).start()
     _seed_latest()
     if _control.get("stop"):
         print("NB: flag STOP attivo → il sensore si fermerà/resterà fermo. "

@@ -230,8 +230,15 @@ function filtered(){
 }
 
 const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+/* a compacted run (many near-identical samples folded into one row): show its end and count */
+function runSuffix(r){
+  if(!r.n||r.n<2) return "";
+  const e=r.t_end?new Date(r.t_end).toLocaleTimeString(lang,{hour:"2-digit",minute:"2-digit"}):"";
+  const tip=lang==="it"?`${r.n} campioni simili fusi in uno`:`${r.n} similar samples merged into one`;
+  return ` <span title="${tip}" style="opacity:.6">${e?"→ "+e+" ":""}×${r.n}</span>`;
+}
 function fmtCell(r,key,kind,unit){
-  if(kind==="time"){ const d=new Date(r.t); return d.toLocaleString(lang,{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}); }
+  if(kind==="time"){ const d=new Date(r.t); return d.toLocaleString(lang,{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})+runSuffix(r); }
   if(kind==="status"){ const s=statusOf(r); return `<span class="st ${s}">${STLBL()[s]}</span>`; }
   if(key==="operator") return r.operator?esc(r.operator):"—";
   if(key==="band") return r.band?esc(r.band):"—";
