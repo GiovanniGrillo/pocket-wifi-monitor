@@ -1,25 +1,19 @@
 #!/usr/bin/env python3
 """Autonomous mobile-signal sensor that runs ON an Android phone (Termux).
 
-Leave the phone (with the SIM) at the mountain spot. Each cycle this reads the
-serving-cell signal via Termux:API, runs a tiny data-works check, and POSTs the
-sample to collector.py on your home PC (over Tailscale), so you watch the
-mountain connection live from home. It also keeps a local CSV/JSONL backup in
-case the uplink drops.
+Leave the phone (with the SIM) at the spot to test. Each cycle this reads the
+serving-cell signal via Termux:API, checks that data really works (HTTP 204),
+and POSTs the sample to collector.py on your PC over Tailscale. Every sample
+goes to a local outbox first, so nothing is lost while the PC is off.
 
-Why a phone: its modem is far better than the cheap pocket-wifi — it supports
-all the bands (incl. B20 800 MHz), reads RSRP/RSRQ/SINR accurately, has a
-battery, and has no broken SIM tray.
+Install: press "Add phone" in the dashboard and paste the command it shows into
+Termux. That installs this file in ~/.pocket-wifi and starts it with start.sh;
+by hand it would be:
 
-Setup on the phone (no root):
-  1. Install Termux and Termux:API (from F-Droid).
-  2. In Termux:  pkg install python termux-api
-  3. Copy this folder over (at least phone_agent.py + bands.py).
-  4. Install Tailscale on phone and PC; get the PC's Tailscale IP (100.x.y.z).
-  5. Run:
-       python phone_agent.py --collector http://100.x.y.z:8099 --token SECRET --interval 30
+    python phone_agent.py --collector http://100.x.y.z:8099 --interval 15
+    (token in the POCKET_WIFI_TOKEN environment variable)
 
-Runs until Ctrl-C. Stdlib + Termux:API only — no pip packages needed.
+Stdlib + Termux:API only: no pip packages needed.
 """
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import sys
@@ -208,6 +209,123 @@ class HttpGateTests(unittest.TestCase):
         self.assertEqual(st, 200)
         st, body = self.req("GET", "/data")
         self.assertEqual(st, 200)
+
+
+class PairingTests(HttpGateTests):
+    """The "Add phone" flow: pairing code, installer, agent files, gzip."""
+
+    def setUp(self):
+        collector._tailscale_ip = lambda: "100.100.1.2"
+
+    def tearDown(self):
+        collector._tailscale_ip = self._orig_ts
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._orig_ts = collector._tailscale_ip
+
+    def pair(self):
+        st, body = self.req("POST", "/pair", "{}", {"Content-Type": "application/json"})
+        self.assertEqual(st, 200)
+        return json.loads(body)
+
+    def test_pair_gives_command_page_and_qr(self):
+        p = self.pair()
+        self.assertTrue(p["page"].startswith("http://100.100.1.2:"))
+        self.assertEqual(p["command"], f"curl -fsSL {p['page']}/install.sh | bash")
+        self.assertTrue(p["qr_svg"].startswith("<svg"))
+        code = p["code"]
+        st, html = self.req("GET", f"/p/{code}")
+        self.assertEqual(st, 200)
+        self.assertIn(p["command"].encode(), html)
+        st, script = self.req("GET", f"/p/{code}/install.sh")
+        self.assertEqual(st, 200)
+        self.assertIn(b"TOKEN=" + ("t" * 32).encode(), script)
+        self.assertIn(b"COLLECTOR=http://100.100.1.2:", script)
+        self.assertNotIn(b"@@", script)
+
+    def test_old_or_wrong_code_is_refused(self):
+        old = self.pair()["code"]
+        self.pair()                                    # a new code replaces the old one
+        self.assertEqual(self.req("GET", f"/p/{old}/install.sh")[0], 404)
+        self.assertEqual(self.req("GET", "/p/nope/install.sh")[0], 404)
+        p = self.pair()
+        collector._pair["until"] = 0                   # expired
+        self.assertEqual(self.req("GET", f"/p/{p['code']}")[0], 404)
+
+    def test_pairing_needs_this_pc_or_the_token(self):
+        # a POST from another site is refused by the gate before anything else
+        st, _ = self.req("POST", "/pair", "{}", {"Content-Type": "application/json",
+                                                 "Origin": "https://evil.example"})
+        self.assertEqual(st, 403)
+
+    def test_phone_without_token_needs_the_code(self):
+        """Seen from a Tailscale device (no localhost exemption): the pairing link
+        works with its code alone, the agent files only with the token."""
+        orig = collector.Handler._authorized
+        code = self.pair()["code"]                     # made from the PC itself
+        collector.Handler._authorized = lambda h: hmac.compare_digest(
+            (h.headers.get("X-Token") or "").encode(), h.token.encode())
+        try:
+            self.assertEqual(self.req("POST", "/pair", "{}", {"Content-Type": "application/json"})[0], 403)
+            self.assertEqual(self.req("GET", f"/p/{code}/install.sh")[0], 200)
+            self.assertEqual(self.req("GET", "/agent/phone_agent.py")[0], 403)
+            self.assertEqual(self.req("GET", "/agent/phone_agent.py",
+                                      headers={"X-Token": "t" * 32})[0], 200)
+        finally:
+            collector.Handler._authorized = orig
+
+    def test_agent_files_whitelist(self):
+        st, body = self.req("GET", "/agent/phone_agent.py")
+        self.assertEqual(st, 200)
+        self.assertIn(b"def main", body)
+        for bad in ("/agent/install.sh", "/agent/..%2fcollector%2fcollector.py", "/agent/"):
+            self.assertEqual(self.req("GET", bad)[0], 404, bad)
+
+    def test_large_json_is_gzipped(self):
+        import gzip as gz
+        st, body = self.req("GET", "/agent/phone_agent.py", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"def main", gz.decompress(body))
+
+
+class TokenTests(unittest.TestCase):
+    def test_token_is_created_once_and_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, collector.DATA_DIR = collector.DATA_DIR, Path(d)
+            env = os.environ.pop("POCKET_WIFI_TOKEN", None)
+            try:
+                t1 = collector._resolve_token("")
+                self.assertGreaterEqual(len(t1), 40)
+                self.assertEqual(collector._resolve_token(""), t1)
+                self.assertEqual(os.stat(Path(d) / "config.json").st_mode & 0o777, 0o600)
+                self.assertEqual(collector._resolve_token("given"), "given")
+            finally:
+                collector.DATA_DIR = old
+                if env is not None:
+                    os.environ["POCKET_WIFI_TOKEN"] = env
+
+
+class QrTests(unittest.TestCase):
+    def test_matches_reference_encoder(self):
+        """Bit-for-bit equal to qrencode for some mask (when qrencode is installed)."""
+        import shutil
+        import subprocess
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "collector"))
+        import qr
+        if not shutil.which("qrencode"):
+            self.skipTest("qrencode not installed")
+        for text in ("a", "http://100.64.0.1:8099/p/Ab3_xY9q", "x" * 80, "y" * 106):
+            out = subprocess.run(["qrencode", "-l", "M", "-8", "-m", "0", "-t", "ASCII", "-o", "-", text],
+                                 capture_output=True, text=True).stdout.splitlines()
+            ref = [[line[i] == "#" for i in range(0, len(line), 2)] for line in out if line]
+            self.assertTrue(any(qr._matrix(text, mask=m) == ref for m in range(8)), text)
+
+    def test_too_long_is_an_error(self):
+        import qr
+        with self.assertRaises(ValueError):
+            qr.svg("z" * 107)
 
 
 if __name__ == "__main__":

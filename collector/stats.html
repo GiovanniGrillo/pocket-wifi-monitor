@@ -174,6 +174,7 @@
       <a class="side-link" href="/"><span class="ic">▚</span><span id="nav_overview">Overview</span></a>
       <a class="side-link active" href="/stats"><span class="ic">▤</span><span id="nav_analytics">Analytics</span></a>
       <a class="side-link" href="/explore"><span class="ic">▦</span><span id="nav_data">Data</span></a>
+      <a class="side-link" href="/#add"><span class="ic">＋</span><span id="nav_add">Add phone</span></a>
     </nav>
     <div class="side-foot">
       <span class="side-status" id="statusPill"><span class="dot"></span><span id="statusText">offline</span></span>
@@ -300,6 +301,7 @@ function fillLabels(){
   $("nav_overview").textContent=L("Overview","Panoramica");
   $("nav_analytics").textContent=L("Analytics","Analisi");
   $("nav_data").textContent=L("Data","Dati");
+  $("nav_add").textContent=L("Add phone","Aggiungi telefono");
   $("t_target").textContent=L("target Mbps","target Mbps");
   $("t_range").textContent=L("Window","Finestra");
   $("segDays").querySelector('[data-d="1"]').textContent=L("24 hours","24 ore");
@@ -478,7 +480,7 @@ function renderCov(h){
 const WORST=(...xs)=>{const o=["bad","borderline","good"];return xs.filter(Boolean).sort((a,b)=>o.indexOf(a)-o.indexOf(b))[0];};
 function buildConclusions(h){
   const p=profileTarget(),b=[];
-  if(!h||!h.n) return {level:"unknown",bullets:[L("No data yet — start the phone agent.","Nessun dato ancora — avvia l'agente sul telefono.")]};
+  if(!h||!h.n) return {level:"unknown",bullets:[L("No data yet: add a phone with “Add phone” in the menu.","Nessun dato ancora: collega un telefono con “Aggiungi telefono” nel menu.")]};
   const rsrp=(h.rsrp||{}).median,okq=h.pct_ok_quality,up=h.uplink_ok_pct,st=h.last_stress||{};
   const mbps=dash(st.dl_mbps),latAdd=(st.lat_idle_ms!=null&&st.lat_load_ms!=null)?Math.round(st.lat_load_ms-st.lat_idle_ms):null;
   let cov=rsrp==null?null:(rsrp>=-100&&okq>=70)?"good":(rsrp>=-110&&okq>=40)?"borderline":"bad";
@@ -588,7 +590,7 @@ async function load(){
   try{
     const headers={};const tok=localStorage.getItem("pw_token");if(tok)headers["X-Token"]=tok;
     let r=await fetch(`/history?days=${days}`,{cache:"no-store",headers});
-    if(r.status===403){const t=prompt(L("Collector token:","Token del collector:"));if(t){localStorage.setItem("pw_token",t);return load();}return;}
+    if(r.status===403){const t=prompt(L("Collector token (on the PC, in collector/data/config.json):","Token del collector (sul PC, in collector/data/config.json):"));if(t){localStorage.setItem("pw_token",t);return load();}return;}
     const h=await r.json();if(my!==loadSeq)return;last=h;render();
   }catch(e){$("sub").textContent=L("collector offline","collector offline");}
 }

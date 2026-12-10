@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
 """Home-PC receiver for the remote phone sensor.
 
-Runs on your computer at home. The phone in the mountains (phone_agent.py)
-POSTs one JSON sample per cycle to this server; here each sample is appended to
-data/remote_YYYYMMDD.csv + .jsonl and kept as "latest" so the existing
-dashboard shows the mountain signal live in your browser.
+Runs on your computer at home. The phone (agent/phone_agent.py) POSTs its
+samples here over Tailscale; they are stored in data/remote_YYYYMMDD.jsonl and
+shown by three web pages.
+
+    python3 collector.py          # then open http://127.0.0.1:8099
+
+The first run creates a random token and keeps it in data/config.json. To add
+a phone, press "Add phone" in the dashboard: it shows a QR code and a one-line
+command that installs and configures the agent on the phone (Termux), so the
+token never has to be typed.
 
 Reachability: the phone is behind mobile CGNAT and this PC behind a home
-router, so neither is directly reachable. Run **Tailscale** on both and point
-the phone at this PC's Tailscale IP — it traverses NAT/CGNAT with no port
-forwarding. Then:
-
-    python3 collector.py --token SECRET            # listens on 0.0.0.0:8099
-    # open http://127.0.0.1:8099  (or the Tailscale IP from another device)
-
-A shared --token must match the phone agent's, so only your phone can post.
+router, so neither is directly reachable. Tailscale on both traverses NAT with
+no port forwarding.
 """
 import argparse
 import bisect
-import csv
 import glob
+import gzip
 import hmac
 import ipaddress
 import json
 import math
 import os
+import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,8 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+import qr
 
 BASE = Path(__file__).parent
 DATA_DIR = BASE / "data"
@@ -150,39 +154,15 @@ def _save_control():
 
 
 _SERVER_ONLY = ("n", "t_end", "rsrp_min", "rsrp_max")   # set by compaction, never by a client
-_csv_columns = {}   # csv path -> column list, so a batch doesn't re-read .columns per sample
-
-
 def _append_many(items: list):
-    """Persist a batch of samples with one open per file. JSONL keeps the full
-    schema; CSV uses the column order fixed by the first sample of the day
-    (extra keys still go to JSONL)."""
+    """Persist a batch of samples with one open of today's file. (The Data page
+    exports CSV whenever a spreadsheet is wanted.)"""
     if not items:
         return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     day = datetime.now(timezone.utc).strftime("%Y%m%d")
-    jsonl = DATA_DIR / f"remote_{day}.jsonl"
-    csv_path = DATA_DIR / f"remote_{day}.csv"
-    with jsonl.open("a") as f:
+    with (DATA_DIR / f"remote_{day}.jsonl").open("a") as f:
         f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items))
-    new = not csv_path.exists()
-    if new:
-        columns = ["timestamp"] + [k for k in items[0] if k != "timestamp"]
-        csv_path.with_suffix(".columns").write_text(json.dumps(columns))
-        _csv_columns[str(csv_path)] = columns
-    else:
-        columns = _csv_columns.get(str(csv_path))
-        if columns is None:
-            try:
-                columns = json.loads(csv_path.with_suffix(".columns").read_text())
-            except (OSError, ValueError):
-                columns = ["timestamp"] + [k for k in items[0] if k != "timestamp"]
-            _csv_columns[str(csv_path)] = columns
-    with csv_path.open("a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
-        if new:
-            w.writeheader()
-        w.writerows(items)
 
 
 def _parse_ts(s):
@@ -432,7 +412,6 @@ def _rewrite_files(backup_dir=None):
         backup_dir.mkdir(parents=True, exist_ok=True)
         for path in sorted(glob.glob(str(DATA_DIR / "remote_*.*"))):
             shutil.move(path, backup_dir / Path(path).name)
-        _csv_columns.clear()
         old = set()
     written = set()
     for day, recs in by_day.items():
@@ -787,6 +766,70 @@ def _compute_history(days: int) -> dict:
     return h
 
 
+AGENT_DIR = BASE.parent / "agent"
+AGENT_FILES = ("phone_agent.py", "bands.py", "start.sh")   # what /agent/ may serve
+PAIR_HTML = BASE / "pair.html"
+PAIR_TTL_S = 30 * 60
+
+
+def _resolve_token(cli: str) -> str:
+    """--token, else $POCKET_WIFI_TOKEN, else the one saved in data/config.json,
+    else a new random one saved there (readable only by this user)."""
+    tok = cli or os.environ.get("POCKET_WIFI_TOKEN", "")
+    if tok:
+        return tok
+    try:
+        tok = json.loads((DATA_DIR / "config.json").read_text()).get("token", "")
+    except (OSError, ValueError, AttributeError):
+        tok = ""
+    if not tok:
+        tok = secrets.token_urlsafe(32)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        fd = os.open(DATA_DIR / "config.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"token": tok}, f)
+    return tok
+
+
+_ts_ip = {"ip": "", "at": 0.0}
+
+
+def _tailscale_ip() -> str:
+    """This PC's Tailscale IPv4 (cached a minute), or ''."""
+    if time.monotonic() - _ts_ip["at"] < 60:
+        return _ts_ip["ip"]
+    ip = ""
+    if shutil.which("tailscale"):
+        try:
+            r = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=5)
+            ip = (r.stdout.strip().splitlines() or [""])[0] if r.returncode == 0 else ""
+        except (subprocess.SubprocessError, OSError):
+            ip = ""
+    _ts_ip.update(ip=ip, at=time.monotonic())
+    return ip
+
+
+# One pairing code at a time: valid PAIR_TTL_S, replaced when a new one is made.
+_pair = {"code": "", "until": 0.0}
+
+
+def _pair_valid(code: str) -> bool:
+    return bool(code) and bool(_pair["code"]) and time.monotonic() < _pair["until"] \
+        and hmac.compare_digest(code.encode(), _pair["code"].encode())
+
+
+def _installer(collector_url: str, token: str) -> bytes:
+    """agent/install.sh with this collector's address and token filled in."""
+    tpl = (AGENT_DIR / "install.sh").read_text()
+    return (tpl.replace("@@COLLECTOR@@", shlex.quote(collector_url))
+               .replace("@@TOKEN@@", shlex.quote(token))).encode()
+
+
+def _html_attr(v: str) -> str:
+    return (str(v).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#39;"))
+
+
 # Who may talk to the collector at all: this PC and the Tailscale network.
 # Anything else (home LAN, a café Wi-Fi the laptop joins) is refused unless
 # --allow-lan is given: the token then travels in clear over plain HTTP.
@@ -851,8 +894,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body: bytes, ctype: str, cache: str = "no-store"):
         try:
+            zipped = (len(body) > 1400 and not ctype.startswith("font/")
+                      and "gzip" in (getattr(self, "headers", None) or {}).get("Accept-Encoding", ""))
+            if zipped:      # JSON for 30 days of rows shrinks ~10x: much faster over Tailscale/mobile
+                body = gzip.compress(body, 5)
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
             for k, v in _SECURITY_HEADERS:
@@ -863,6 +913,19 @@ class Handler(BaseHTTPRequestHandler):
             # Il browser ha chiuso la connessione prima della fine
             # (ricarica, cambio pagina, polling interrotto): innocuo.
             self.close_connection = True
+
+    def _public_base(self) -> str:
+        """http://<address>:<port> the phone should use: the Tailscale IP if any,
+        else the address this request came in on (unless it is loopback)."""
+        port = self.server.server_address[1]
+        ip = _tailscale_ip()
+        if ip:
+            return f"http://{ip}:{port}"
+        host = (self.headers.get("Host") or "").strip()
+        name = host.rsplit(":", 1)[0].strip("[]").lower() if host else ""
+        if name and name not in ("127.0.0.1", "::1", "localhost"):
+            return f"http://{host}"
+        return ""
 
     def _authorized(self):
         if not self.token:
@@ -947,6 +1010,22 @@ class Handler(BaseHTTPRequestHandler):
                 state["last_stress"] = _last_stress
             self._send(200, json.dumps(state).encode(), "application/json")
             return
+        if self.path == "/pair":
+            # Only from this PC's own dashboard (or with the token): makes a fresh
+            # pairing code and everything the "Add phone" dialog shows.
+            if not self._authorized():
+                self._send(403, b"bad token", "text/plain")
+                return
+            base = self._public_base()
+            code = secrets.token_urlsafe(6)
+            with _lock:
+                _pair.update(code=code, until=time.monotonic() + PAIR_TTL_S)
+            out = {"code": code, "expires_s": PAIR_TTL_S, "base": base}
+            if base:
+                page = f"{base}/p/{code}"
+                out.update(page=page, command=f"curl -fsSL {page}/install.sh | bash", qr_svg=qr.svg(page))
+            self._send(200, json.dumps(out).encode(), "application/json")
+            return
         if self.path != "/ingest":
             self._send(404, b"not found", "text/plain")
             return
@@ -1016,6 +1095,43 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, EXPLORE_HTML.read_bytes(), "text/html; charset=utf-8")
             except OSError:
                 self._send(500, b"explore.html missing", "text/plain")
+            return
+        if path.startswith("/p/"):
+            # Pairing link: the page a phone opens from the QR code, or the
+            # installer that the command on that page pipes into bash.
+            parts = path.split("/")
+            code = parts[2] if len(parts) > 2 else ""
+            if not _pair_valid(code):
+                self._send(404, "Link scaduto: premi di nuovo \"Aggiungi telefono\" sul PC.\n"
+                                "Link expired: press \"Add phone\" again on the PC.\n".encode(),
+                           "text/plain; charset=utf-8")
+                return
+            base = self._public_base() or f"http://{self.headers.get('Host', '')}"
+            if len(parts) == 4 and parts[3] == "install.sh":
+                self._send(200, _installer(base, self.token), "text/x-shellscript; charset=utf-8")
+                return
+            if len(parts) == 3:
+                page = f"{base}/p/{code}"
+                html = (PAIR_HTML.read_text()
+                        .replace("@@COMMAND@@", _html_attr(f"curl -fsSL {page}/install.sh | bash"))
+                        .replace("@@TOKEN_JSON@@", json.dumps(self.token).replace("<", "\\u003c")))
+                self._send(200, html.encode(), "text/html; charset=utf-8")
+                return
+            self._send(404, b"not found", "text/plain")
+            return
+        if path.startswith("/agent/"):
+            # The phone downloads (and on every start updates) its code from here.
+            name = path[len("/agent/"):]
+            if not self._authorized():
+                self._send(403, b"bad token", "text/plain")
+                return
+            if name not in AGENT_FILES:
+                self._send(404, b"not found", "text/plain")
+                return
+            try:
+                self._send(200, (AGENT_DIR / name).read_bytes(), "text/plain; charset=utf-8")
+            except OSError:
+                self._send(404, b"not found", "text/plain")
             return
         if path.startswith("/fonts/"):
             # only plain file names from collector/fonts: no "..", no sub-folders
@@ -1128,9 +1244,9 @@ def main():
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--bind", default="0.0.0.0",
                     help="0.0.0.0 so the phone can reach it over Tailscale/LAN")
-    ap.add_argument("--token", default=os.environ.get("POCKET_WIFI_TOKEN", ""),
-                    help="shared secret the phone must send (X-Token); default: $POCKET_WIFI_TOKEN "
-                         "(meglio della riga di comando, che altri utenti vedono con ps)")
+    ap.add_argument("--token", default="",
+                    help="shared secret the phone must send (X-Token). Default: $POCKET_WIFI_TOKEN, "
+                         "else the one saved in data/config.json (created on first run)")
     ap.add_argument("--allow-lan", action="store_true",
                     help="accetta client anche fuori da localhost/Tailscale (LAN): token in chiaro su HTTP")
     ap.add_argument("--allow-host", action="append", default=[],
@@ -1149,10 +1265,8 @@ def main():
                     help="non fondere i campioni simili (tieni ogni campione grezzo)")
     args = ap.parse_args()
 
-    if args.bind not in ("127.0.0.1", "::1", "localhost") and not args.token:
-        ap.error("--token è obbligatorio quando --bind espone il collector alla rete")
-
-    if args.token and len(args.token) < 20:
+    args.token = _resolve_token(args.token)
+    if len(args.token) < 20:
         print("ATTENZIONE: token corto. Generane uno robusto con:  python3 -c 'import secrets; print(secrets.token_urlsafe(32))'")
 
     global NOTIFY_URL, OFFLINE_MIN
@@ -1184,11 +1298,8 @@ def main():
     Handler.allow_lan = args.allow_lan
     Handler.extra_hosts = tuple(h.lower() for h in args.allow_host)
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
-    print(f"Collector in ascolto su {args.bind}:{args.port}  "
-          f"(token {'ON' if args.token else 'OFF'})")
-    print(f"Dashboard live:  http://127.0.0.1:{args.port}")
-    print(f"Statistiche:     http://127.0.0.1:{args.port}/stats")
-    print(f"(da remoto, via Tailscale: http://<tuo-IP-tailscale>:{args.port})")
+    print(f"Collector in ascolto su {args.bind}:{args.port}")
+    print(f"Dashboard:  http://127.0.0.1:{args.port}   (per collegare un telefono: \"Aggiungi telefono\")")
     if NOTIFY_URL:
         threading.Thread(target=_offline_monitor, daemon=True).start()
         print(f"Notifiche: ON (offline > {OFFLINE_MIN} min, surriscaldamento, SIM persa)")

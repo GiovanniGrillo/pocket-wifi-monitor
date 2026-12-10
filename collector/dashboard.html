@@ -222,6 +222,27 @@
   .side-pref{font:inherit;font-size:12px;font-weight:600;color:var(--faint);background:none;border:0;padding:0 4px;cursor:pointer;transition:color .15s;line-height:1;display:inline-flex;align-items:center;justify-content:center;min-width:22px;}
   .side-pref:hover{color:var(--ink);}
   .side-pref svg{display:block;}
+  /* onboarding + "Add phone" dialog */
+  .onboard{display:flex;align-items:center;gap:18px;justify-content:space-between;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px 22px;margin-bottom:16px;}
+  .onboard[hidden]{display:none;}
+  .onboard h2{margin:0 0 4px;font-size:16px;}
+  .onboard p{margin:0;color:var(--muted);font-size:13px;max-width:60ch;}
+  .ob-btn{font-size:13px;padding:9px 16px;color:var(--ink);}
+  .pairdlg{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);padding:0;width:min(760px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.25);}
+  .pairdlg::backdrop{background:rgba(20,18,14,.45);}
+  .pair-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 6px;}
+  .pair-head h2{margin:0;font-size:18px;}
+  .pair-x{font:inherit;background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer;padding:6px;}
+  .pair-body{display:flex;gap:24px;padding:10px 22px 4px;align-items:flex-start;flex-wrap:wrap;}
+  .pair-qr{flex:0 0 200px;}
+  .pair-qr svg{width:200px;height:200px;display:block;border-radius:8px;}
+  .pair-steps{flex:1;min-width:260px;margin:0;padding-left:18px;font-size:13px;line-height:1.55;}
+  .pair-steps li{margin-bottom:10px;}
+  .pair-steps code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;display:block;margin:6px 0;overflow-wrap:anywhere;}
+  .pair-steps .hint{color:var(--muted);font-size:12px;}
+  .pair-steps a{color:var(--ok);font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+  .pair-wait{margin:0;padding:10px 22px 18px;font-size:13px;font-weight:600;color:var(--muted);}
+  .pair-wait.ok{color:var(--ok);}
   @media (prefers-reduced-motion:reduce){
     body,.sidebar,.topbar,.overview-range,.side-foot,.pill,.banner,.kpi,.card,.menu,.charttip,.status-options,.iconbtn,.pager button,.scrim{transition:none;}
   }
@@ -236,6 +257,7 @@
       <a class="side-link active" href="#top"><span class="ic">▚</span><span data-i18n="nav_overview">Overview</span></a>
       <a class="side-link" href="/stats"><span class="ic">▤</span><span data-i18n="nav_analytics">Analytics</span></a>
       <a class="side-link" href="/explore"><span class="ic">▦</span><span data-i18n="nav_data">Data</span></a>
+      <a class="side-link" href="#add" id="addPhone"><span class="ic">＋</span><span data-i18n="nav_add">Add phone</span></a>
     </nav>
     <div class="side-foot">
       <span class="pill" id="statusPill"><span class="dot"></span><span id="statusText">—</span></span>
@@ -264,6 +286,12 @@
         <button data-d="1" class="on" id="range24">24 hours</button><button data-d="7" id="range7">7 days</button><button data-d="30" id="range30">30 days</button><button data-d="365" id="rangeAll">all time</button>
       </div>
     </div>
+
+    <section class="onboard" id="onboard" hidden>
+      <div><h2 data-i18n="ob_title">No phone connected yet</h2>
+      <p data-i18n="ob_text">Turn an Android phone with a SIM into a sensor: scan a QR code, paste one command, done.</p></div>
+      <button class="ghost ob-btn" id="obBtn" type="button" data-i18n="ob_btn">＋ Add a phone</button>
+    </section>
 
     <div class="banner" id="alertBanner"></div>
 
@@ -385,6 +413,12 @@
   </main>
 </div>
 
+<dialog class="pairdlg" id="pairDlg" aria-labelledby="pairTitle">
+  <div class="pair-head"><h2 id="pairTitle">Add a phone</h2><button class="pair-x" id="pairClose" type="button" aria-label="Close">✕</button></div>
+  <div class="pair-body"><div class="pair-qr" id="pairQr"></div><ol class="pair-steps" id="pairSteps"></ol></div>
+  <p class="pair-wait" id="pairWait" aria-live="polite"></p>
+</dialog>
+
 <script>
 const $ = id => document.getElementById(id);
 let paused = false, timer = null;
@@ -393,7 +427,8 @@ const dash = v => (v === undefined || v === null || v === "") ? null : v;
 
 let lang = localStorage.getItem("pw_lang") || "en";
 const T = {
-  en:{nav_overview:"Overview",nav_analytics:"Analytics",nav_data:"Data",range_all:"all",
+  en:{nav_overview:"Overview",nav_analytics:"Analytics",nav_data:"Data",nav_add:"Add phone",
+      ob_title:"No phone connected yet",ob_text:"Turn an Android phone with a SIM into a sensor: scan a QR code, paste one command, done.",ob_btn:"＋ Add a phone",range_all:"all",
       pause:"Pause",resume:"Resume",signal:"Signal",
       card_network:"Network",k_operator:"Operator",k_plmn:"Code (MCC/MNC)",k_tech:"Technology",k_status:"Status",
       card_conn:"Connectivity (data)",u_http:"HTTP response",u_lat:"latency",k_dataok:"Data works",k_link:"Link state",
@@ -411,18 +446,19 @@ const T = {
       unreachable:"offline",device_off:"phone not connected or off",no_sim:"no SIM",connected:"connected",no_service:"no service",searching:"searching…",
       pill_stopped:"stopped (overheat)",
       alarm_thermal:t=>`<b>Sensor stopped — overheating.</b> Battery ${t}°C ≥ 46 °C. Wake-lock released so the phone can sleep and cool; monitoring resumes only after a restart.`,
-      alarm_stopped:s=>"<b>Sensor stopped.</b> The agent on the phone has exited after a remote stop and cannot be restarted from here. "+(s?"First press <b>Resume sensor</b> (top right) to clear the stop, then restart":"Restart")+" it manually in Termux with <code>bash ~/storage/shared/Download/run_agent.sh</code>.",
+      alarm_stopped:s=>"<b>Sensor stopped.</b> The agent on the phone has exited after a remote stop and cannot be restarted from here. "+(s?"First press <b>Resume sensor</b> (top right) to clear the stop, then restart":"Restart")+" it in Termux with <code>bash ~/.pocket-wifi/start.sh</code>.",
       warn_hot:t=>`<b>High temperature:</b> ${t}°C — still monitoring; it will stop if it keeps rising.`,
       qlbl:"LTE quality (RSRP/SINR)",qnone:"no reading",no_sig:"no signal data",yes:"yes",no:"no",updating:"updating every 3 s",paused:"paused",
       chart_nosig:"signal not reported (screen-off)",daily_median:"daily median",hourly_median:"hourly median",
       stop:"Stop sensor",resume_sensor:"Resume sensor",run_stress:"▶ Run stress test",running:"⏳ running…",
-      budget_prompt:"Maximum data for the test, in MB (it runs 15 s and may use less):",token_prompt:"Collector token:",confirm_stop:"Stop the sensor on the phone? It exits within one cycle and can only be restarted manually in Termux on the phone.",
+      budget_prompt:"Maximum data for the test, in MB (it runs 15 s and may use less):",token_prompt:"Collector token (on the PC, in collector/data/config.json):",confirm_stop:"Stop the sensor on the phone? It exits within one cycle and can only be restarted manually in Termux on the phone.",
       run_a_test:"run a test",under_load:"under load",ago_s:n=>`${n} s ago`,ago_m:n=>`${n} min ago`,
       pending:(s)=>`requested (${s.streams} streams, ${s.secs}s, max ${s.budget_mb} MB) — starts at the phone's next check`,
       q:{excellent:"excellent",good:"good",fair:"fair",poor:"poor",very_poor:"very poor"},
       sim:{ready:"ready",valid:"valid",absent:"absent"},
       sv:{good:"good",borderline:"borderline",bad:"weak"}},
-  it:{nav_overview:"Panoramica",nav_analytics:"Analisi",nav_data:"Dati",range_all:"tutto",
+  it:{nav_overview:"Panoramica",nav_analytics:"Analisi",nav_data:"Dati",nav_add:"Aggiungi telefono",
+      ob_title:"Ancora nessun telefono collegato",ob_text:"Trasforma un telefono Android con SIM in un sensore: inquadra un QR code, incolla un comando, fatto.",ob_btn:"＋ Aggiungi un telefono",range_all:"tutto",
       pause:"Pausa",resume:"Riprendi",signal:"Segnale",
       card_network:"Rete",k_operator:"Operatore",k_plmn:"Codice (MCC/MNC)",k_tech:"Tecnologia",k_status:"Stato",
       card_conn:"Connettività (dato)",u_http:"risposta HTTP",u_lat:"latenza",k_dataok:"Il dato passa",k_link:"Stato link",
@@ -440,12 +476,12 @@ const T = {
       unreachable:"offline",device_off:"telefono non collegato o spento",no_sim:"nessuna SIM",connected:"connessa",no_service:"nessun servizio",searching:"ricerca…",
       pill_stopped:"fermo (surriscaldamento)",
       alarm_thermal:t=>`<b>Sensore fermato — surriscaldamento.</b> Batteria ${t}°C ≥ 46 °C. Wake-lock rilasciato per far dormire e raffreddare il telefono; riparte solo dopo un riavvio.`,
-      alarm_stopped:s=>"<b>Sensore fermato.</b> L'agente sul telefono è terminato dopo uno stop remoto e non si riavvia da qui. "+(s?"Prima premi <b>Riprendi sensore</b> (in alto a destra) per togliere lo stop, poi riavvialo":"Riavvialo")+" a mano in Termux con <code>bash ~/storage/shared/Download/run_agent.sh</code>.",
+      alarm_stopped:s=>"<b>Sensore fermato.</b> L'agente sul telefono è terminato dopo uno stop remoto e non si riavvia da qui. "+(s?"Prima premi <b>Riprendi sensore</b> (in alto a destra) per togliere lo stop, poi riavvialo":"Riavvialo")+" in Termux con <code>bash ~/.pocket-wifi/start.sh</code>.",
       warn_hot:t=>`<b>Temperatura alta:</b> ${t}°C — monitoraggio attivo; si fermerà se continua a salire.`,
       qlbl:"qualità LTE (RSRP/SINR)",qnone:"nessuna misura",no_sig:"nessun dato segnale",yes:"sì",no:"no",updating:"aggiornamento ogni 3 s",paused:"in pausa",
       chart_nosig:"segnale non riportato (schermo spento)",daily_median:"media giornaliera",hourly_median:"media oraria",
       stop:"Ferma sensore",resume_sensor:"Riprendi sensore",run_stress:"▶ Avvia stress test",running:"⏳ in esecuzione…",
-      budget_prompt:"Dati massimi per il test, in MB (dura 15 s e può usarne meno):",token_prompt:"Token del collector:",confirm_stop:"Fermare il sensore sul telefono? Si chiude entro un ciclo e si potrà riavviare solo a mano da Termux sul telefono.",
+      budget_prompt:"Dati massimi per il test, in MB (dura 15 s e può usarne meno):",token_prompt:"Token del collector (sul PC, in collector/data/config.json):",confirm_stop:"Fermare il sensore sul telefono? Si chiude entro un ciclo e si potrà riavviare solo a mano da Termux sul telefono.",
       run_a_test:"lancia un test",under_load:"sotto carico",ago_s:n=>`${n} s fa`,ago_m:n=>`${n} min fa`,
       pending:(s)=>`richiesto (${s.streams} flussi, ${s.secs}s, max ${s.budget_mb} MB) — parte al prossimo check del telefono`,
       q:{excellent:"eccellente",good:"buono",fair:"discreto",poor:"scarso",very_poor:"pessimo"},
@@ -492,6 +528,8 @@ function renderAlert(f){
 
 function render(d){
   const f = (d && d.fields) || {};
+  $("onboard").hidden = !!(d && d.age_s != null);
+  if ($("pairDlg").open) pairProgress(d);
   renderAlert(f);
   $("c_age").textContent = (d && d.age_s!=null) ? L("last data ","ultimo dato ") + fmtDur(d.age_s) + L(" ago"," fa") : L("no data yet","nessun dato");
   $("app").classList.toggle("stale", !d || !d.reachable);
@@ -862,6 +900,44 @@ syncThemeBtn();
 
 applyStatic();
 $("footText").textContent = tr().updating;
+/* ---------- "Add phone": QR code + one command, generated by the collector ---------- */
+let pairOpenedAt = 0;
+async function openPair(){
+  const dlg = $("pairDlg");
+  $("pairTitle").textContent = L("Add a phone","Aggiungi un telefono");
+  $("pairQr").innerHTML = ""; $("pairWait").textContent = ""; $("pairWait").className = "pair-wait";
+  $("pairSteps").innerHTML = `<li>${L("Preparing…","Preparo…")}</li>`;
+  if (!dlg.open) dlg.showModal();
+  pairOpenedAt = Date.now();
+  let p;
+  try { p = await (await privateFetch("/pair", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }
+  catch (e) { $("pairSteps").innerHTML = `<li>${L("The collector is not answering.","Il collector non risponde.")}</li>`; return; }
+  if (!p.page){
+    $("pairSteps").innerHTML = `<li>${L("Tailscale is not running on this PC, so the phone could not reach it. Start Tailscale, then press “Add phone” again.",
+      "Tailscale non è attivo su questo PC, quindi il telefono non potrebbe raggiungerlo. Avvia Tailscale e premi di nuovo “Aggiungi telefono”.")}</li>`;
+    return;
+  }
+  $("pairQr").innerHTML = p.qr_svg;           // built by the collector from its own URL
+  const fdroid = n => `<a href="https://f-droid.org/packages/${n}/" target="_blank" rel="noopener">`;
+  $("pairSteps").innerHTML =
+    `<li>${L("On the phone install","Sul telefono installa")} <b>Tailscale</b> ${L("(same account as this PC) and, from F-Droid,","(stesso account di questo PC) e, da F-Droid,")} ${fdroid("com.termux")}Termux</a>, ${fdroid("com.termux.api")}Termux:API</a>, ${fdroid("com.termux.boot")}Termux:Boot</a>.</li>`+
+    `<li>${L("Scan the QR code with the phone's camera: the page that opens has the command and a Copy button. Or type it in Termux:","Inquadra il QR code con la fotocamera del telefono: la pagina che si apre ha il comando e il pulsante Copia. Oppure scrivilo in Termux:")}<code>${esc(p.command)}</code><span class="hint">${L("Link valid for 30 minutes.","Link valido 30 minuti.")}</span></li>`+
+    `<li>${L("Keep the phone on the charger. It shows up here by itself.","Tieni il telefono in carica. Comparirà qui da solo.")}</li>`;
+  pairProgress(lastData);
+}
+function pairProgress(d){
+  const w = $("pairWait"); if (!w || !$("pairQr").innerHTML) return;
+  const t = d && d.fields && Date.parse(d.fields.timestamp);
+  if (d && d.reachable && t && t > pairOpenedAt - 60000){
+    w.className = "pair-wait ok"; w.textContent = "✓ " + L("Phone connected: data is arriving.","Telefono collegato: i dati stanno arrivando.");
+  } else { w.className = "pair-wait"; w.textContent = "… " + L("Waiting for the phone","In attesa del telefono"); }
+}
+$("addPhone").addEventListener("click", e => { e.preventDefault(); closeNav(); openPair(); });
+$("obBtn").addEventListener("click", openPair);
+$("pairClose").addEventListener("click", () => $("pairDlg").close());
+$("pairDlg").addEventListener("click", e => { if (e.target === $("pairDlg")) $("pairDlg").close(); });
+if (location.hash === "#add"){ history.replaceState(null, "", "/"); openPair(); }
+
 loop(); refreshCtrl();
 loadAnalytics();
 setInterval(refreshCtrl, 5000);

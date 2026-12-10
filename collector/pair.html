@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket-WiFi · add this phone</title>
+<link href="/fonts/fonts.css" rel="stylesheet">
+<style>
+  :root{--bg:#f4f2ee;--panel:#fff;--ink:#1d1c19;--muted:#6f6b63;--line:#e4e0d8;--accent:#3d7a55;}
+  @media (prefers-color-scheme:dark){:root{--bg:#141310;--panel:#1d1c18;--ink:#ece9e1;--muted:#9c978c;--line:#2d2b25;--accent:#6aa77f;}}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;}
+  main{max-width:560px;margin:0 auto;padding:22px 16px 40px;}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;}
+  .logo{background:#f5b82e;color:#1d1c19;border-radius:7px;font-size:11px;padding:4px 5px;}
+  h1{font-size:24px;letter-spacing:-.4px;margin:18px 0 4px;}
+  .sub{color:var(--muted);margin:0 0 18px;}
+  ol{list-style:none;padding:0;margin:0;counter-reset:s;}
+  li{counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 14px 14px 50px;margin:0 0 12px;position:relative;}
+  li::before{content:counter(s);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-weight:800;font-size:13px;display:grid;place-items:center;}
+  li b{display:block;margin-bottom:4px;}
+  a{color:var(--accent);font-weight:600;}
+  .apps a{display:inline-block;margin:2px 12px 2px 0;}
+  textarea{width:100%;font:12.5px/1.45 "IBM Plex Mono",ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;resize:none;}
+  button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 16px;width:100%;margin-top:8px;background:var(--ink);color:var(--bg);cursor:pointer;}
+  .ok{color:var(--accent);font-weight:700;min-height:1.4em;margin:6px 0 0;}
+  .small{color:var(--muted);font-size:13px;}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="logo">PW</span> Pocket-WiFi</div>
+  <h1 data-t="title">Add this phone as a sensor</h1>
+  <p class="sub" data-t="sub">Three steps, about five minutes. Keep the phone on the charger.</p>
+  <ol>
+    <li><b data-t="s1">Install the apps</b>
+      <span data-t="s1d">From F-Droid (not the Play Store version):</span><br>
+      <span class="apps">
+        <a href="https://f-droid.org/packages/com.termux/">Termux</a>
+        <a href="https://f-droid.org/packages/com.termux.api/">Termux:API</a>
+        <a href="https://f-droid.org/packages/com.termux.boot/">Termux:Boot</a>
+      </span><br>
+      <span class="small" data-t="s1n">Open Termux:Boot once, then close it.</span></li>
+    <li><b data-t="s2">Paste one command in Termux</b>
+      <textarea id="cmd" rows="3" readonly>@@COMMAND@@</textarea>
+      <button id="copy" type="button" data-t="copy">Copy command</button>
+      <p class="ok" id="copied" aria-live="polite"></p>
+      <span class="small" data-t="s2d">Open Termux, long-press, Paste, then Enter. It installs everything, connects to your PC and starts measuring.</span></li>
+    <li><b data-t="s3">Allow readings with the screen off</b>
+      <span data-t="s3d">Android settings → Apps → Termux:API → Permissions: Phone, and Location "Allow all the time". Battery: "No restrictions" for both Termux and Termux:API.</span></li>
+  </ol>
+  <p class="small"><span data-t="dash">Done? This phone can also open the dashboard:</span> <a href="/" data-t="open">open it</a></p>
+</main>
+<script>
+  // This page is opened from the QR code; the dashboard on this phone needs the
+  // collector's token, so keep it here (same origin) and never ask for it.
+  try { localStorage.setItem("pw_token", @@TOKEN_JSON@@); } catch (e) {}
+  const it = (navigator.language || "").toLowerCase().startsWith("it");
+  const IT = {
+    title: "Aggiungi questo telefono come sensore",
+    sub: "Tre passi, circa cinque minuti. Tieni il telefono in carica.",
+    s1: "Installa le app", s1d: "Da F-Droid (non la versione del Play Store):",
+    s1n: "Apri Termux:Boot una volta, poi chiudilo.",
+    s2: "Incolla un comando in Termux", copy: "Copia comando",
+    s2d: "Apri Termux, tieni premuto, Incolla, poi Invio. Installa tutto, si collega al PC e inizia a misurare.",
+    s3: "Permetti le letture a schermo spento",
+    s3d: "Impostazioni Android → App → Termux:API → Autorizzazioni: Telefono, e Posizione \"Consenti sempre\". Batteria: \"Nessuna restrizione\" sia per Termux sia per Termux:API.",
+    dash: "Fatto? Questo telefono può aprire anche la dashboard:", open: "aprila",
+  };
+  if (it) { document.documentElement.lang = "it"; document.querySelectorAll("[data-t]").forEach(el => { if (IT[el.dataset.t]) el.textContent = IT[el.dataset.t]; }); }
+  document.getElementById("copy").addEventListener("click", async () => {
+    const box = document.getElementById("cmd"), msg = document.getElementById("copied");
+    let ok = false;
+    try { await navigator.clipboard.writeText(box.value); ok = true; } catch (e) {}
+    if (!ok) { box.focus(); box.select(); try { ok = document.execCommand("copy"); } catch (e) {} }
+    // plain http is not a "secure context": if both fail the text stays selected for a manual copy
+    msg.textContent = ok ? (it ? "Copiato. Ora incollalo in Termux." : "Copied. Now paste it in Termux.")
+                         : (it ? "Tieni premuto il testo e scegli Copia." : "Long-press the text and choose Copy.");
+  });
+</script>
+</body>
+</html>

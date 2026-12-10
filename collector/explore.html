@@ -117,6 +117,7 @@
       <a class="side-link" href="/"><span class="ic">▚</span><span id="nav_overview">Overview</span></a>
       <a class="side-link" href="/stats"><span class="ic">▤</span><span id="nav_analytics">Analytics</span></a>
       <a class="side-link active" href="/explore"><span class="ic">▦</span><span id="nav_data">Data</span></a>
+      <a class="side-link" href="/#add"><span class="ic">＋</span><span id="nav_add">Add phone</span></a>
     </nav>
     <div class="side-foot">
       <span class="side-status" id="statusPill"><span class="dot"></span><span id="statusText">offline</span></span>
@@ -200,6 +201,7 @@ function labels(){
   $("nav_overview").textContent=L("Overview","Panoramica");
   $("nav_analytics").textContent=L("Analytics","Analisi");
   $("nav_data").textContent=L("Data","Dati");
+  $("nav_add").textContent=L("Add phone","Aggiungi telefono");
   $("t_range").textContent=L("Window","Finestra");
   const segL={1:["24 hours","24 ore"],7:["7 days","7 giorni"],30:["30 days","30 giorni"],365:["all time","tutto"]};
   [...$("segDays").children].forEach(b=>{const t=segL[b.dataset.d];b.textContent=L(t[0],t[1]);});
@@ -288,7 +290,7 @@ async function load(){
   try{
     const headers={}; const tok=localStorage.getItem("pw_token"); if(tok) headers["X-Token"]=tok;
     let r=await fetch(`/recent?n=20000&days=${days}&meta=1`,{cache:"no-store",headers});
-    if(r.status===403){ const t=prompt(L("Collector token:","Token del collector:")); if(t){localStorage.setItem("pw_token",t);return load();} return; }
+    if(r.status===403){ const t=prompt(L("Collector token (on the PC, in collector/data/config.json):","Token del collector (sul PC, in collector/data/config.json):")); if(t){localStorage.setItem("pw_token",t);return load();} return; }
     const res=await r.json(); if(my!==loadSeq) return; rows=res.rows; const total=res.total;
     // after compaction one row can stand for many near-identical samples
     const samples=res.samples||total, merged=samples>total
