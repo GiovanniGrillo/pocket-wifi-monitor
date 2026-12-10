@@ -13,7 +13,10 @@
   day-by-day and hour-of-day patterns, sensor uptime, conclusions, an estimate
   of what a 4G/5G router would gain, and a short glossary.
 - **Data** (`/explore`): a sortable, filterable, paginated table of the samples
-  in the chosen window (24 h, 7 d, 30 d, all), with CSV export.
+  in the chosen window (24 h, 7 d, 30 d, all), with CSV export. Older rows can
+  stand for a run of near-identical samples: they read
+  `08:00:12 → 08:59 ×118` (start, end, how many samples). See
+  [Data storage](USAGE.md#data-storage).
 
 Every page is a single HTML file with hand-drawn SVG charts, in English and
 Italian, with a light and a dark theme.

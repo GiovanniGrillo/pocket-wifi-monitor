@@ -253,7 +253,8 @@ function render(){
       return `<td class="${cls}">${fmtCell(x,k,kind,unit)}</td>`;
     }).join("")+"</tr>").join("")
     : `<tr><td class="empty" colspan="${COLS.length}">${L("No samples in this range.","Nessun campione in questo intervallo.")}</td></tr>`;
-  $("count").textContent = L(`${total.toLocaleString()} samples`,`${total.toLocaleString()} campioni`) + (statusF!=="all"?` · ${STLBL()[statusF]}`:"");
+  const ns=r.reduce((a,x)=>a+(x.n||1),0);   // merged rows count for all the samples they hold
+  $("count").textContent = L(`${ns.toLocaleString()} samples`,`${ns.toLocaleString()} campioni`) + (statusF!=="all"?` · ${STLBL()[statusF]}`:"");
   $("info").textContent = total ? L(`${start+1}–${Math.min(start+perPage,total)} of ${total.toLocaleString()}`,`${start+1}–${Math.min(start+perPage,total)} di ${total.toLocaleString()}`) : "—";
   $("prev").disabled = page<=0; $("next").disabled = page>=pages-1;
 }
@@ -289,10 +290,14 @@ async function load(){
     let r=await fetch(`/recent?n=20000&days=${days}&meta=1`,{cache:"no-store",headers});
     if(r.status===403){ const t=prompt(L("Collector token:","Token del collector:")); if(t){localStorage.setItem("pw_token",t);return load();} return; }
     const res=await r.json(); if(my!==loadSeq) return; rows=res.rows; const total=res.total;
+    // after compaction one row can stand for many near-identical samples
+    const samples=res.samples||total, merged=samples>total
+      ? L(` · ${samples.toLocaleString()} samples, similar ones merged`,` · ${samples.toLocaleString()} campioni, quelli simili fusi`) : "";
     const span=days===365?L("all time","tutto"):days===1?L("last 24h","ultime 24 ore"):L(`last ${days}d`,`ultimi ${days}gg`);
     $("sub").textContent = rows.length<total
-      ? L(`latest ${rows.length.toLocaleString()} of ${total.toLocaleString()} samples · ${span}`,`ultimi ${rows.length.toLocaleString()} di ${total.toLocaleString()} campioni · ${span}`)
-      : L(`${total.toLocaleString()} samples · ${span}`,`${total.toLocaleString()} campioni · ${span}`);
+      ? L(`latest ${rows.length.toLocaleString()} of ${total.toLocaleString()} rows · ${span}`,`ultime ${rows.length.toLocaleString()} di ${total.toLocaleString()} righe · ${span}`)+merged
+      : (merged ? L(`${total.toLocaleString()} rows · ${span}`,`${total.toLocaleString()} righe · ${span}`)+merged
+                : L(`${total.toLocaleString()} samples · ${span}`,`${total.toLocaleString()} campioni · ${span}`));
     render();
   }catch(e){ $("sub").textContent=L("collector offline","collector offline"); }
 }

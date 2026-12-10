@@ -10,33 +10,38 @@ are from MIUI/HyperOS (Xiaomi); other Android skins use similar ones.
 - Termux and Termux:API, both from F-Droid (same source, so they can talk to
   each other).
 - Tailscale, signed in to the same tailnet as the PC.
-- Python and the `termux-api` package installed in Termux.
+- Termux:Boot (F-Droid, opened once) for the auto-start after a reboot.
+- Python and the `termux-api` package in Termux (`avvia.sh` installs them).
 - The Phone and Location permissions granted to the Termux:API app.
 - The phone on a charger for any long collection.
 
 ## Setup
 
-Start the collector on the PC first, with a random token:
+Start the collector on the PC first (see the [README](../README.md#quick-start))
+and note its token and its Tailscale address (`tailscale ip -4` on the PC).
+
+Copy these files from `agent/` to the phone's `Download` folder: `avvia.sh`,
+`phone_agent.py`, `bands.py`, `run_agent.sh`, `boot-start-agent.sh`. Then in
+Termux:
 
 ```bash
-export POCKET_WIFI_TOKEN='random-token'
-cd collector && ./start.sh
+termux-setup-storage                          # once, tap "Allow"
+bash ~/storage/shared/Download/avvia.sh
 ```
 
-Copy `phone_agent.py`, `bands.py` and `run_agent.sh` to the phone's `Download`
-folder, then in Termux:
+`avvia.sh` does everything, in this order:
 
-```bash
-pkg update && pkg install python termux-api
-termux-setup-storage
-export POCKET_WIFI_COLLECTOR='http://100.x.y.z:8099'
-export POCKET_WIFI_TOKEN='random-token'
-termux-wake-lock
-bash ~/storage/shared/Download/run_agent.sh
-```
+1. installs Python and `termux-api` if they are missing;
+2. the first time only, asks for the PC's Tailscale address and the token
+   (typed hidden) and saves them in `~/.profile`, readable only by Termux;
+3. copies the agent into Termux's private home and installs the auto-start
+   script for Termux:Boot;
+4. checks that the phone can read the cell and that the PC answers;
+5. starts the agent.
 
-Replace `100.x.y.z` with the address `tailscale ip -4` prints on the PC. Never
-commit these values or write the real IP into the script.
+To update the agent, copy the new files to `Download` and run the same command:
+it asks nothing the second time. The values stay on the phone: never put the
+real IP or token in a script or a repo.
 
 ## Check that it works
 
@@ -78,21 +83,22 @@ usually recovers most of the night hours.
 
 ## Start after a reboot
 
-With Termux:Boot installed and opened once:
+`avvia.sh` installs `~/.termux/boot/start-agent.sh` for you. It needs the
+**Termux:Boot** app from F-Droid, opened once. After a reboot the script waits
+a few seconds for mobile data and Tailscale, loads the values from
+`~/.profile` and starts the copy of the agent in Termux's home, not the files
+in `Download`, which other apps with storage access could change. The phone
+needs mobile data and Tailscale running.
 
-```bash
-mkdir -p ~/.termux/boot
-cp ~/storage/shared/Download/boot-start-agent.sh ~/.termux/boot/start-agent.sh
-chmod +x ~/.termux/boot/start-agent.sh
-```
+## Storage on the phone
 
-Put `POCKET_WIFI_COLLECTOR` and `POCKET_WIFI_TOKEN` in `~/.profile` (never in a
-public repo). The boot script loads that file itself. The phone needs mobile
-data and Tailscale running; the script waits a few seconds after boot before it
-starts the agent.
+Every sample is written to `~/data/outbox.jsonl` before it is sent, so a PC that
+is off for a day loses nothing. Once everything is delivered and the file
+passes 4 MB, it is compressed into `~/data/archive/` (about ten times smaller)
+and started afresh; archives older than 90 days are deleted.
 
 ## After a remote stop
 
 A sensor stopped from the dashboard exits on the phone and cannot be restarted
 remotely. Press *Resume sensor* on the dashboard to clear the stop, then run
-`run_agent.sh` again in Termux.
+`bash ~/storage/shared/Download/avvia.sh` (or `run_agent.sh`) again in Termux.

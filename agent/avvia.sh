@@ -35,6 +35,14 @@ command -v python >/dev/null && command -v termux-telephony-cellinfo >/dev/null 
 mkdir -p "$HOME/.termux/boot"
 cp -f "$DL/boot-start-agent.sh" "$HOME/.termux/boot/start-agent.sh" && chmod +x "$HOME/.termux/boot/start-agent.sh"
 
+# il telefono legge la cella? (permessi Telefono/Posizione di Termux:API)
+if termux-telephony-cellinfo 2>/dev/null | grep -q '"type"'; then
+  echo ">> Lettura cella OK"
+else
+  echo ">> ATTENZIONE: nessun dato di cella. Controlla l'app Termux:API (F-Droid) e i permessi"
+  echo "   Telefono e Posizione ('Consenti sempre'). L'agente misura comunque la connessione."
+fi
+
 # il PC risponde?
 if curl -s -m 5 -o /dev/null "$POCKET_WIFI_COLLECTOR/"; then
   echo ">> PC raggiungibile"

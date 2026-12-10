@@ -5,18 +5,54 @@
 ## Running the collector
 
 `collector/start.sh` reads `POCKET_WIFI_TOKEN` and starts the collector on port
-8099. To run it by hand:
+8099. If Tailscale is off it switches it on for the session (asking for
+`sudo`) and off again when you stop the collector with Ctrl+C. To run it by
+hand:
 
 ```bash
 export POCKET_WIFI_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-python3 collector/collector.py --bind 0.0.0.0 --port 8099
+python3 collector/collector.py
 ```
 
 The token is read from `POCKET_WIFI_TOKEN`; `--token` still works but puts the
-secret on the command line, where any local user can read it with `ps`. The
-collector refuses to listen on a non-local address without a token. It speaks
-plain HTTP and relies on Tailscale's WireGuard encryption in transit, so never
-expose it on a public interface without a TLS reverse proxy.
+secret on the command line, where any local user can read it with `ps`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--port` | `8099` | port to listen on |
+| `--bind` | `0.0.0.0` | address to listen on; a token is required unless it is localhost |
+| `--stale` | `120` | seconds without a sample before the phone shows as stopped |
+| `--no-compact` | off | keep every raw sample instead of merging similar ones |
+| `--allow-lan` | off | also answer devices on the home LAN, not only localhost and Tailscale |
+| `--allow-host NAME` | none | extra host name accepted in the `Host` header (e.g. an `/etc/hosts` alias) |
+| `--notify-url URL` | off | push notifications (e.g. an ntfy topic): offline, overheating, SIM lost |
+| `--offline-min` | `60` | minutes without data before the offline notification |
+| `--auto-stress HOURS` | off | local hours for automatic stress tests, e.g. `13,21` |
+| `--auto-stress-mb` | `50` | data budget of each automatic stress test |
+
+## Data storage
+
+Samples are kept in `collector/data/remote_YYYYMMDD.jsonl`, one file per day,
+and loaded once at startup; the pages read them from memory. A phone that
+re-sends its outbox is harmless: samples are de-duplicated on
+`(source, timestamp)`.
+
+Every 30 minutes, runs of consecutive samples that say the same thing (same
+cell, band, quality and connectivity, RSRP/RSRQ within 2 dB, no gap over
+5 minutes) are merged into one record that remembers how many samples it
+holds, when the run ended and its RSRP range. A run never crosses an hour, so
+the hour-of-day and day-by-day statistics stay exact; the last 6 hours stay
+sample by sample. In practice this cuts the stored records by 10 to 20 times.
+
+The first time, the original files are moved to
+`collector/data/raw_backup_<date>/`: delete that folder once you trust the
+result. Start with `--no-compact` to keep every raw sample.
+
+## Security
+
+The collector speaks plain HTTP and relies on Tailscale's WireGuard encryption
+in transit, so never expose it on a public interface without a TLS reverse
+proxy. It refuses to listen on a non-local address without a token.
 
 Built-in protections:
 
@@ -28,15 +64,16 @@ Built-in protections:
 - POSTs must be `application/json` and, when a browser sends an `Origin`, come
   from the collector's own pages: other websites open on this PC cannot start a
   stress test, stop the sensor or inject samples through the localhost exemption;
-- pages are served with a Content-Security-Policy, `nosniff` and no framing.
+- every stored value is checked (numbers must be numbers, text is capped) and
+  the pages escape what they show;
+- pages are served with a Content-Security-Policy, `nosniff` and no framing,
+  and load nothing from third parties (the fonts are in `collector/fonts/`).
 
 For defence in depth, bind it to the Tailscale address only:
 
 ```bash
 python3 collector/collector.py --bind "$(tailscale ip -4 | head -1)"
 ```
-
-Find the PC's Tailscale address with `tailscale ip -4`.
 
 ## API
 
@@ -59,7 +96,7 @@ From the dashboard, or with `POST /control`, even from outside the house:
 
 - **Stop / resume the sensor.** The phone reads the flag on its next cycle and
   exits cleanly. A stopped agent cannot be restarted remotely: clear the flag
-  with *Resume sensor*, then start `run_agent.sh` again in Termux.
+  with *Resume sensor*, then run `avvia.sh` (or `run_agent.sh`) again in Termux.
 - **On-demand stress test.** Multi-stream download plus latency under load,
   with a data budget chosen at the time. The result comes back on the
   dashboard.

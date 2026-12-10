@@ -140,7 +140,7 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("http_ms", d)
 
     def test_host_and_client_checks(self):
-        for h in ("127.0.0.1:8099", "localhost:8099", "[::1]:8099", "100.95.1.2:8099", "pc.tail1234.ts.net"):
+        for h in ("127.0.0.1:8099", "localhost:8099", "[::1]:8099", "100.100.1.2:8099", "pc.tail1234.ts.net"):
             self.assertTrue(collector._host_allowed(h), h)
         for h in ("evil.example", "evil.example:8099", ""):
             self.assertFalse(collector._host_allowed(h), h)

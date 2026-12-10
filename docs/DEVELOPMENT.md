@@ -8,8 +8,13 @@
 python3 -m unittest discover -s tests
 ```
 
-The tests use synthetic data only: band decoding, signal classification and the
-collector's aggregation (malformed records, duplicate re-sends, event records).
+The tests use synthetic data only:
+
+- `test_bands.py`: band decoding and signal classification;
+- `test_http_check.py`: the connectivity probe (204 vs captive portals);
+- `test_collector.py`: aggregation, malformed and duplicate records,
+  compaction, and the HTTP checks (cross-site requests, DNS rebinding);
+- `test_outbox.py`: the phone's outbox delivery and rotation.
 
 ## Sample format
 
@@ -32,6 +37,17 @@ uses the ones it knows:
 
 Samples are de-duplicated on `(source, timestamp)`, so an agent can safely
 re-send its outbox.
+
+A merged (compacted) record is an ordinary sample with four extra fields, which
+only the collector sets (they are stripped from anything a client sends):
+
+```json
+{"timestamp": "2026-01-01T08:00:12+00:00", "t_end": "2026-01-01T08:59:40+00:00",
+ "n": 118, "sig_rsrp": -97, "rsrp_min": -99, "rsrp_max": -95}
+```
+
+Every aggregate weighs a record by `n`, so merged and raw data give the same
+statistics.
 
 ## Adding a sensor
 

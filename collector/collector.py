@@ -26,14 +26,12 @@ import json
 import math
 import os
 import shutil
-import statistics
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -185,10 +183,6 @@ def _append_many(items: list):
         if new:
             w.writeheader()
         w.writerows(items)
-
-
-def _append(fields: dict):
-    _append_many([fields])
 
 
 def _parse_ts(s):
@@ -1063,7 +1057,9 @@ class Handler(BaseHTTPRequestHandler):
             days = max(1, min(days, 365))
             if "meta" in q:
                 rows, total = _recent(n, days, with_total=True)
-                rows = {"total": total, "rows": rows}
+                # total = rows in the window; samples = raw samples they stand for
+                samples = sum(_w(d) for _dt, d in _load_samples(days) if _is_signal_sample(d))
+                rows = {"total": total, "samples": samples, "rows": rows}
             else:
                 rows = _recent(n, days)
             self._send(200, json.dumps(rows, ensure_ascii=False).encode(),
@@ -1089,7 +1085,7 @@ class Handler(BaseHTTPRequestHandler):
                 age = (datetime.now(timezone.utc) - ts).total_seconds()
                 out["reachable"] = age <= self.stale_s
                 out["age_s"] = round(age)
-                out["label"] = f"{src} · remoto" + ("" if out["reachable"] else " (fermo)")
+                out["source"] = src     # the page builds the label in its own language
                 out["fields"] = fields
                 out["errors"] = {}
             self._send(200, json.dumps(out, ensure_ascii=False).encode(),

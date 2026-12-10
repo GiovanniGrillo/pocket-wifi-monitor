@@ -509,7 +509,7 @@ function render(d){
   else if (f.network_type_code === "0" || f.network_type === "no_service") setPill("warn", tr().no_service);
   else setPill("warn", f.connection_status || "—");
 
-  $("sub").textContent = d.label || "pocket-wifi";
+  $("sub").textContent = d.source ? `${d.source} · ${L("remote sensor","sensore remoto")}` : "pocket-wifi";
 
   const op = dash(f.operator);
   $("heroOp").textContent = op || (noSim ? "—" : tr().searching);
