@@ -13,4 +13,8 @@ cd "$HOME"
 [ -f "$HOME/.profile" ] && . "$HOME/.profile"
 : "${POCKET_WIFI_COLLECTOR:?Imposta POCKET_WIFI_COLLECTOR in ~/.profile}"
 : "${POCKET_WIFI_TOKEN:?Imposta POCKET_WIFI_TOKEN in ~/.profile}"
-exec bash ~/storage/shared/Download/run_agent.sh >> "$HOME/agent.log" 2>&1
+# Run the copy in $HOME (private to Termux), not the files in Download: any app
+# with storage access can rewrite those, and this runs at every boot.
+# avvia.sh / run_agent.sh refresh the $HOME copy when YOU run them by hand.
+exec python "$HOME/phone_agent.py" --collector "$POCKET_WIFI_COLLECTOR" \
+  --interval "${POCKET_WIFI_INTERVAL:-15}" >> "$HOME/agent.log" 2>&1

@@ -32,5 +32,6 @@ echo "----------------------------------------------------------------"
 echo
 
 echo ">> Avvio agente -> $POCKET_WIFI_COLLECTOR   (Ctrl-C per fermare)"
+export POCKET_WIFI_TOKEN
 exec python phone_agent.py --collector "$POCKET_WIFI_COLLECTOR" \
-  --token "$POCKET_WIFI_TOKEN" --interval "${POCKET_WIFI_INTERVAL:-15}"
+  --interval "${POCKET_WIFI_INTERVAL:-15}"

@@ -8,16 +8,32 @@
 8099. To run it by hand:
 
 ```bash
-python3 collector/collector.py --bind 0.0.0.0 --port 8099 --token "$POCKET_WIFI_TOKEN"
+export POCKET_WIFI_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python3 collector/collector.py --bind 0.0.0.0 --port 8099
 ```
 
-The collector refuses to listen on a non-local address without `--token`. It
-speaks plain HTTP and relies on Tailscale's WireGuard encryption in transit, so
-never expose it on a public interface without a TLS reverse proxy. For defence
-in depth, bind it to the Tailscale address only:
+The token is read from `POCKET_WIFI_TOKEN`; `--token` still works but puts the
+secret on the command line, where any local user can read it with `ps`. The
+collector refuses to listen on a non-local address without a token. It speaks
+plain HTTP and relies on Tailscale's WireGuard encryption in transit, so never
+expose it on a public interface without a TLS reverse proxy.
+
+Built-in protections:
+
+- only this PC (`127.0.0.1`/`::1`) and Tailscale addresses (`100.64.0.0/10`,
+  `fd7a:115c:a1e0::/48`) are served; pass `--allow-lan` to accept the home LAN
+  too (the token then travels in clear over Wi-Fi);
+- the `Host` header must be an IP, `localhost`, this machine's name or a
+  `*.ts.net` MagicDNS name (blocks DNS rebinding; add aliases with `--allow-host`);
+- POSTs must be `application/json` and, when a browser sends an `Origin`, come
+  from the collector's own pages: other websites open on this PC cannot start a
+  stress test, stop the sensor or inject samples through the localhost exemption;
+- pages are served with a Content-Security-Policy, `nosniff` and no framing.
+
+For defence in depth, bind it to the Tailscale address only:
 
 ```bash
-python3 collector/collector.py --bind "$(tailscale ip -4 | head -1)" --token "$POCKET_WIFI_TOKEN"
+python3 collector/collector.py --bind "$(tailscale ip -4 | head -1)"
 ```
 
 Find the PC's Tailscale address with `tailscale ip -4`.
@@ -25,7 +41,7 @@ Find the PC's Tailscale address with `tailscale ip -4`.
 ## API
 
 All endpoints need the token in the `X-Token` header (requests from the PC
-itself are allowed without it).
+itself are allowed without it, after the checks above).
 
 | Endpoint | Method | What it does |
 | --- | --- | --- |

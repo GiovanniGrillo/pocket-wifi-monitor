@@ -14,13 +14,15 @@ DL="$HOME/storage/shared/Download"
 if [ -z "${POCKET_WIFI_COLLECTOR:-}" ] || [ -z "${POCKET_WIFI_TOKEN:-}" ]; then
   echo ">> Prima configurazione"
   read -rp "   IP Tailscale del PC (es. 100.x.y.z): " ip
-  read -rp "   Token (lo stesso usato sul PC): " tok
+  read -rsp "   Token (lo stesso usato sul PC, non viene mostrato): " tok; echo
   POCKET_WIFI_COLLECTOR="http://$ip:8099"
   POCKET_WIFI_TOKEN="$tok"
   sed -i '/POCKET_WIFI_COLLECTOR\|POCKET_WIFI_TOKEN/d' "$HOME/.profile" 2>/dev/null
+  umask 077   # .profile contiene il token: leggibile solo da Termux
   {
-    echo "export POCKET_WIFI_COLLECTOR='$POCKET_WIFI_COLLECTOR'"
-    echo "export POCKET_WIFI_TOKEN='$POCKET_WIFI_TOKEN'"
+    # %q: un apice nel token non puo' rompere (o iniettare comandi in) .profile
+    printf 'export POCKET_WIFI_COLLECTOR=%q\n' "$POCKET_WIFI_COLLECTOR"
+    printf 'export POCKET_WIFI_TOKEN=%q\n' "$POCKET_WIFI_TOKEN"
   } >> "$HOME/.profile"
   chmod 600 "$HOME/.profile"
 fi
@@ -40,4 +42,5 @@ else
   echo ">> ATTENZIONE: $POCKET_WIFI_COLLECTOR non risponde (collector acceso? Tailscale attivo sul telefono?)"
 fi
 
+cp -f "$DL/phone_agent.py" "$DL/bands.py" "$HOME/"   # copia privata usata anche al boot
 exec bash "$DL/run_agent.sh"

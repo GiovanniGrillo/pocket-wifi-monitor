@@ -24,7 +24,10 @@ Runs until Ctrl-C. Stdlib + Termux:API only — no pip packages needed.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
+import os
+import shutil
 import socket
 import statistics
 import subprocess
@@ -187,6 +190,12 @@ def http_check(timeout_s: int = 8) -> dict:
 OUTBOX = DATA_DIR / "outbox.jsonl"
 CURSOR = DATA_DIR / "outbox.cursor"
 BATCH = 400
+# Once everything is acked and the outbox passes ROTATE_BYTES, it is gzipped
+# into ARCHIVE_DIR (about 10x smaller) and started afresh; archives older than
+# ARCHIVE_KEEP_DAYS are deleted. The PC already holds every acked sample.
+ROTATE_BYTES = 4 * 1024 * 1024
+ARCHIVE_DIR = DATA_DIR / "archive"
+ARCHIVE_KEEP_DAYS = 90
 
 
 DOWN_URL = "https://speed.cloudflare.com/__down?bytes={n}"
@@ -375,6 +384,35 @@ def _read_cursor() -> int:
         return 0
 
 
+def rotate_outbox(now=None):
+    """Archive a fully delivered outbox. Only call when the cursor is at the end.
+    Crash-safe: the archive is complete before the outbox is truncated, and a
+    cursor past the end of the file is already treated as "start over"."""
+    now = now or time.time()
+    try:
+        if OUTBOX.stat().st_size < ROTATE_BYTES:
+            return False
+        ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.fromtimestamp(now).strftime("%Y%m%d_%H%M%S")
+        dst = ARCHIVE_DIR / f"outbox_{stamp}.jsonl.gz"
+        tmp = dst.with_suffix(".tmp")
+        with OUTBOX.open("rb") as src, gzip.open(tmp, "wb") as out:
+            shutil.copyfileobj(src, out)
+        tmp.replace(dst)
+        with OUTBOX.open("wb"):
+            pass                      # truncate
+        CURSOR.write_text("0")
+    except OSError:
+        return False
+    for old in ARCHIVE_DIR.glob("outbox_*.jsonl.gz"):
+        try:
+            if now - old.stat().st_mtime > ARCHIVE_KEEP_DAYS * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    return True
+
+
 def flush_outbox(collector: str, token: str):
     """Send everything after the cursor, in batches, advancing the (persisted)
     byte cursor on each ack. Returns (sent, caught_up, backlog_bytes)."""
@@ -420,7 +458,25 @@ def flush_outbox(collector: str, token: str):
             sent += len(batch)
             if consumed == 0 or f.tell() >= size:
                 break
-    return sent, off >= size, max(0, size - off), last_resp
+    caught_up = off >= size
+    if caught_up and size >= ROTATE_BYTES:
+        rotate_outbox()
+    return sent, caught_up, max(0, size - off), last_resp
+
+
+def _stress_params(cmd):
+    """Validate a stress command from the collector with the phone's own limits:
+    a malformed reply must not crash the agent, and nothing the PC sends may
+    exceed these caps (mobile data costs money)."""
+    if not isinstance(cmd, dict):
+        return None
+    try:
+        return {"id": cmd.get("id"),
+                "budget_mb": max(1, min(int(cmd.get("budget_mb", 50)), 1000)),
+                "streams": max(1, min(int(cmd.get("streams", 3)), 16)),
+                "secs": max(5, min(int(cmd.get("secs", 15)), 120))}
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def main():
@@ -428,7 +484,8 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--collector", required=True,
                     help="base URL of collector.py, e.g. http://100.x.y.z:8099")
-    ap.add_argument("--token", default="", help="shared secret (must match collector)")
+    ap.add_argument("--token", default=os.environ.get("POCKET_WIFI_TOKEN", ""),
+                    help="shared secret (must match collector); default: $POCKET_WIFI_TOKEN")
     ap.add_argument("--interval", type=int, default=30, help="seconds between samples")
     ap.add_argument("--name", default=socket.gethostname() or "phone",
                     help="label for this sensor shown on the dashboard")
@@ -477,8 +534,8 @@ def main():
         # Deliver this sample plus anything missed since last time (PC off,
         # reboot, ...): the file + byte cursor make it survive restarts.
         sent, caught_up, backlog, resp = flush_outbox(args.collector, args.token)
-        stop_remote = bool(resp and resp.get("stop"))
-        stress_cmd = resp.get("stress") if isinstance(resp, dict) else None
+        stop_remote = bool(isinstance(resp, dict) and resp.get("stop") is True)
+        stress_cmd = _stress_params(resp.get("stress")) if isinstance(resp, dict) else None
 
         q = sample.get("sig_quality") or "?"
         band = sample.get("sig_band") or "?"

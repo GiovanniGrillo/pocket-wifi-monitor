@@ -7,9 +7,7 @@
 <title>Data — Pocket-WiFi</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f7b733'/><stop offset='1' stop-color='%23f59e0b'/></linearGradient></defs><rect width='32' height='32' rx='7' fill='url(%23g)'/><text x='16' y='22' font-family='Arial,Helvetica,sans-serif' font-size='15' font-weight='bold' text-anchor='middle' fill='%233a2600'>PW</text></svg>">
 <script>try{var _t=localStorage.getItem('pw_theme');if(_t)document.documentElement.dataset.theme=_t;}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="/fonts/fonts.css" rel="stylesheet">
 <style>
   /* ---- minimal editorial palette (warm neutral, one data trio) ---- */
   :root{
@@ -229,7 +227,7 @@ function filtered(){
   return r;
 }
 
-const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+function esc(v){ return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]); }
 /* a compacted run (many near-identical samples folded into one row): show its end and count */
 function runSuffix(r){
   if(!r.n||r.n<2) return "";
@@ -242,8 +240,8 @@ function fmtCell(r,key,kind,unit){
   if(kind==="status"){ const s=statusOf(r); return `<span class="st ${s}">${STLBL()[s]}</span>`; }
   if(key==="operator") return r.operator?esc(r.operator):"—";
   if(key==="band") return r.band?esc(r.band):"—";
-  if(key==="http"){ return r.http!=null?r.http:(r.http_ok===false?"FAIL":"—"); }
-  const v=num(r[key]); return v===null?"—":((key==="http_ms"?Math.round(v):v)+unit);
+  if(key==="http"){ return r.http!=null?esc(r.http):(r.http_ok===false?"FAIL":"—"); }
+  const v=num(r[key]); return v===null?"—":esc((key==="http_ms"?Math.round(v):v)+unit);
 }
 
 function render(){
@@ -306,7 +304,8 @@ function toCSV(){
     if(kind==="time") return x.t||"";
     if(kind==="status") return statusOf(x);
     if(k==="http") return x.http!=null?x.http:(x.http_ok===false?"FAIL":"");
-    if(kind==="txt"){ const v=x[k]; return v==null?"":`"${String(v).replace(/"/g,'""')}"`; }
+    // a leading = + - @ would run as a formula in Excel/LibreOffice: neutralise it
+    if(kind==="txt"){ const v=x[k]; if(v==null) return ""; let t=String(v); if(/^[=+\-@\t\r]/.test(t)) t="'"+t; return `"${t.replace(/"/g,'""')}"`; }
     const v=num(x[k]); return v===null?"":v;
   }).join(","));
   return head+"\n"+lines.join("\n");

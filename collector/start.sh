@@ -20,4 +20,6 @@ if ! systemctl is-active --quiet tailscaled; then
   for _ in $(seq 20); do tailscale status >/dev/null 2>&1 && break; sleep 0.5; done
 fi
 
-python3 collector.py --token "$POCKET_WIFI_TOKEN"
+# il token arriva dall'ambiente (POCKET_WIFI_TOKEN): sulla riga di comando lo vedrebbe chiunque con ps
+export POCKET_WIFI_TOKEN
+python3 collector.py "$@"

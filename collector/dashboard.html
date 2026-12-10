@@ -7,9 +7,7 @@
 <title>Pocket-WiFi Monitor</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f7b733'/><stop offset='1' stop-color='%23f59e0b'/></linearGradient></defs><rect width='32' height='32' rx='7' fill='url(%23g)'/><text x='16' y='22' font-family='Arial,Helvetica,sans-serif' font-size='15' font-weight='bold' text-anchor='middle' fill='%233a2600'>PW</text></svg>">
 <script>try{var _t=localStorage.getItem('pw_theme');if(_t)document.documentElement.dataset.theme=_t;}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="/fonts/fonts.css" rel="stylesheet">
 <style>
   :root{
     /* minimal editorial palette: warm neutral, one desaturated data trio */
@@ -486,9 +484,9 @@ function setPill(cls, text){ $("statusPill").className = "pill " + cls; $("statu
 
 function renderAlert(f){
   const b = $("alertBanner"); const st = f.agent_status; const t = f.batt_temp ?? "?";
-  if (st === "thermal_shutdown"){ b.className = "banner alarm show"; b.innerHTML = tr().alarm_thermal(t); }
+  if (st === "thermal_shutdown"){ b.className = "banner alarm show"; b.innerHTML = tr().alarm_thermal(esc(t)); }
   else if (st === "stopped"){ b.className = "banner alarm show"; b.innerHTML = tr().alarm_stopped(ctrlStopped); }
-  else if (f.batt_warn){ b.className = "banner show"; b.innerHTML = tr().warn_hot(t); }
+  else if (f.batt_warn){ b.className = "banner show"; b.innerHTML = tr().warn_hot(esc(t)); }
   else { b.className = "banner"; b.innerHTML = ""; }
 }
 
@@ -539,7 +537,7 @@ function render(d){
   ];
   const rows = SIG_SPEC.map(([key,label,unit])=>{ const v=dash(f[key]); if(v===null) return "";
     const shown = /[a-zA-Z]/.test(String(v)) ? v : v+unit;
-    return `<div class="row"><span class="k">${label}</span><span class="v">${shown}</span></div>`; }).join("");
+    return `<div class="row"><span class="k">${label}</span><span class="v">${esc(shown)}</span></div>`; }).join("");
   $("sigRows").innerHTML = rows || `<div class="row"><span class="k v muted">${tr().no_sig}</span></div>`;
 
   const code = dash(f.http_code);
@@ -555,7 +553,7 @@ function render(d){
 
   const batt = dash(f.batt_pct) ?? dash(f.battery_percent);
   const plugged = /^PLUGGED/.test(String(f.batt_plugged || "")) || f.battery_charging === "1";
-  $("f_batt").innerHTML = batt != null ? battSvg(batt, plugged)+" "+batt+"%" : "—";
+  $("f_batt").innerHTML = batt != null ? battSvg(Number(batt)||0, plugged)+" "+esc(batt)+"%" : "—";
   const tp = dash(f.batt_temp); const tEl = $("f_temp");
   tEl.textContent = tp != null ? tp+" °C" : "—";
   tEl.style.color = (tp!=null && tp>=44) ? "var(--bad)" : (tp!=null && tp>=40) ? "var(--warn)" : "";
@@ -605,7 +603,7 @@ function renderKpis(h){
   cards.push(kpiCard(tr().kpi_usable, h.pct_ok_quality!=null ? `${h.pct_ok_quality}%` : "—", badge(halvesDiff(uq)," pp"), tr().cap_usable));
   cards.push(kpiCard(tr().kpi_reliab, h.uplink_ok_pct!=null ? `${h.uplink_ok_pct}%` : "—", badge(halvesDiff(okr)," pp"), tr().cap_reliab));
   const dl = h.last_stress && h.last_stress.dl_mbps;
-  if(dl!=null) cards.push(kpiCard(tr().kpi_speed, `${dl}<small> Mbps</small>`, "", tr().cap_speed));
+  if(dl!=null) cards.push(kpiCard(tr().kpi_speed, `${esc(dl)}<small> Mbps</small>`, "", tr().cap_speed));
   else cards.push(kpiCard(tr().kpi_dataused, h.data_used_mb!=null ? `${h.data_used_mb}<small> MB</small>` : "—", "", tr().cap_dataused));
   $("kpiRow").innerHTML = cards.join("");
 }
@@ -696,7 +694,7 @@ function renderMix(h){
 }
 
 /* ---------- recent-samples table ---------- */
-const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+function esc(v){ return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]); }
 /* a compacted run (many near-identical samples folded into one row): show its end and count */
 function runSuffix(r){
   if(!r.n||r.n<2) return "";
@@ -718,7 +716,7 @@ function renderTable(){
       const time=d.toLocaleString(lang,{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})+runSuffix(r);
       return `<tr><td class="mono">${time}</td><td>${r.operator?esc(r.operator):"—"}</td><td>${r.band?esc(r.band):"—"}</td>`
         +`<td class="mono">${r.rsrp!=null&&r.rsrp!==""?r.rsrp+" dBm":"—"}</td>`
-        +`<td class="mono">${r.http??(r.http_ok===false?"FAIL":"—")}</td>`
+        +`<td class="mono">${esc(r.http??(r.http_ok===false?"FAIL":"—"))}</td>`
         +`<td><span class="tbadge ${stCls[st]}">${stLbl[st]}</span></td></tr>`;
     }).join("") : `<tr><td colspan="6" class="tbl-empty">${tr().no_rows}</td></tr>`;
   $("tblInfo").textContent = total ? tr().page_of(start+1, Math.min(start+TBL_SIZE,total), total) : tr().page_of(0,0,0);

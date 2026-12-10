@@ -20,7 +20,11 @@ import argparse
 import bisect
 import csv
 import glob
+import hmac
+import ipaddress
 import json
+import math
+import os
 import shutil
 import statistics
 import subprocess
@@ -39,6 +43,8 @@ DATA_DIR = BASE / "data"
 HTML = BASE / "dashboard.html"
 STATS_HTML = BASE / "stats.html"
 EXPLORE_HTML = BASE / "explore.html"
+FONTS_DIR = BASE / "fonts"
+_FONT_TYPES = {".woff2": "font/woff2", ".css": "text/css; charset=utf-8"}
 
 QUALITY_ORDER = ["very_poor", "poor", "fair", "good", "excellent"]
 
@@ -145,6 +151,7 @@ def _save_control():
         pass
 
 
+_SERVER_ONLY = ("n", "t_end", "rsrp_min", "rsrp_max")   # set by compaction, never by a client
 _csv_columns = {}   # csv path -> column list, so a batch doesn't re-read .columns per sample
 
 
@@ -209,8 +216,11 @@ def _key(d):
     return (d.get("source"), d.get("timestamp"))
 
 
-def _read_file(path):
+def _read_file(path, seen=None):
+    """Parse one jsonl file. With `seen`, lines whose (source, timestamp) is
+    already in it are skipped before the (comparatively slow) clean-up."""
     out = []
+    local = set()          # duplicates inside this same file (resends land in one day)
     try:
         with open(path) as f:
             for line in f:
@@ -223,6 +233,12 @@ def _read_file(path):
                     continue
                 if not isinstance(d, dict):
                     continue
+                if seen is not None:
+                    src, ts = d.get("source"), d.get("timestamp")
+                    if type(ts) is str and (src is None or type(src) is str):
+                        if (src, ts) in seen or (src, ts) in local:
+                            continue
+                        local.add((src, ts))
                 d = _clean(d)
                 dt = _parse_ts(d.get("timestamp"))
                 if dt is not None:
@@ -240,7 +256,7 @@ def _ensure_loaded(force=False):
         _samples.clear()
         _seen.clear()
         for path in sorted(glob.glob(str(DATA_DIR / "remote_*.jsonl"))):
-            for dt, d in _read_file(path):
+            for dt, d in _read_file(path, _seen):
                 k = _key(d)
                 if k in _seen:
                     continue
@@ -261,7 +277,10 @@ def _store_add(items: list, persist=None) -> list:
         fresh, keys = [], set()
         for d in items:
             k = _key(d)
-            if k in _seen or k in keys or _parse_ts(d.get("timestamp")) is None:
+            if k in _seen or k in keys:
+                continue
+            dt = _parse_ts(d.get("timestamp"))
+            if dt is None or _covered(d.get("source"), dt):
                 continue
             keys.add(k)
             fresh.append(d)
@@ -277,6 +296,23 @@ def _store_add(items: list, persist=None) -> list:
         if fresh:
             _store["version"] += 1
         return fresh
+
+
+def _covered(source, dt) -> bool:
+    """True if `dt` falls inside an already compacted run of the same source.
+    After a restart only a run's first timestamp is known, so without this a
+    full outbox re-send from the phone would count those samples twice."""
+    i = bisect.bisect_right(_samples, dt, key=lambda x: x[0])
+    floor = dt - timedelta(hours=1, minutes=5)      # runs never span more than an hour
+    for j in range(i - 1, -1, -1):
+        start, rec = _samples[j]
+        if start < floor:
+            break
+        if "t_end" in rec and rec.get("source") == source:
+            end = _parse_ts(rec["t_end"])
+            if end is not None and start <= dt <= end:
+                return True
+    return False
 
 
 def _load_samples(days: int):
@@ -449,27 +485,59 @@ def _compactor(every_min=30):
 _TEXT_FIELDS = ("source", "timestamp", "operator", "network_type", "sig_band", "connection_status",
                 "agent_status", "kind")
 _INT_FIELDS = ("sig_rsrp", "sig_rsrq", "sig_sinr")
+# Numbers the pages print: anything else in these keys is dropped, so a stored value
+# can never smuggle markup into the dashboard ("" means "not measured" and stays).
+_NUM_FIELDS = ("batt_pct", "batt_temp", "http_code", "http_ms", "signal_bars", "agent_uptime_s",
+               "sig_cell_id", "sig_enbid", "sig_pci", "sig_tac_lac", "sig_earfcn", "sig_rssi",
+               "sig_rscp", "sig_ecio", "sig_sc", "dl_mbps", "data_mb", "lat_idle_ms", "lat_load_ms",
+               "stress_id", "streams", "secs", "n", "rsrp_min", "rsrp_max")
+_MAX_TEXT = 120     # no legitimate field is longer than this
+_MAX_KEYS = 80
+
+
+_TEXT_SET, _INT_SET, _NUM_SET = frozenset(_TEXT_FIELDS), frozenset(_INT_FIELDS), frozenset(_NUM_FIELDS)
 
 
 def _clean(d: dict) -> dict:
-    """Make one stored/received sample safe for the aggregations: text fields must be
-    strings and signal fields plain integers. A single malformed record (from a buggy
-    client, or a hand-edited file) must never break /history or /recent for good."""
-    for k in _TEXT_FIELDS:
-        v = d.get(k)
-        if v is not None and not isinstance(v, str):
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
+    """Make one stored/received sample safe for the aggregations and the pages:
+    text fields are short strings, signal fields plain integers, numeric fields
+    finite numbers, and nothing nested. A single malformed record (a buggy or
+    hostile client, a hand-edited file) must never break /history or /recent,
+    nor carry markup into the dashboard. One pass over the keys: this runs on
+    every stored line at startup."""
+    if len(d) > _MAX_KEYS:
+        for k in list(d)[_MAX_KEYS:]:
+            del d[k]
+    for k, v in list(d.items()):
+        t = type(v)
+        if t is str:
+            if k in _INT_SET or k in _NUM_SET:
+                if v == "":
+                    continue
+                try:
+                    f = float(v)
+                    if not math.isfinite(f):
+                        raise ValueError
+                    d[k] = int(f) if (k in _INT_SET or f.is_integer()) else f
+                except (ValueError, OverflowError):
+                    del d[k]
+            elif len(v) > _MAX_TEXT:
+                d[k] = v[:_MAX_TEXT]
+        elif t is int:
+            if k in _TEXT_SET:
                 d[k] = str(v)
-            else:
-                d.pop(k)
-    for k in _INT_FIELDS:
-        v = d.get(k)
-        if v is None or v == "":
-            continue
-        try:
-            d[k] = int(float(v))
-        except (TypeError, ValueError, OverflowError):
-            d.pop(k)
+        elif t is float:
+            if not math.isfinite(v):
+                del d[k]
+            elif k in _TEXT_SET:
+                d[k] = str(v)
+            elif k in _INT_SET:
+                d[k] = int(v)
+        elif t is bool:
+            if k in _TEXT_SET or k in _INT_SET or k in _NUM_SET:
+                del d[k]
+        elif v is not None:                     # lists/objects: never sent by the agent
+            del d[k]
     return d
 
 
@@ -725,19 +793,76 @@ def _compute_history(days: int) -> dict:
     return h
 
 
+# Who may talk to the collector at all: this PC and the Tailscale network.
+# Anything else (home LAN, a café Wi-Fi the laptop joins) is refused unless
+# --allow-lan is given: the token then travels in clear over plain HTTP.
+_ALLOWED_NETS = [ipaddress.ip_network(n) for n in
+                 ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48")]
+
+
+def _client_allowed(ip: str, allow_lan: bool) -> bool:
+    if allow_lan:
+        return True
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return any(a in n for n in _ALLOWED_NETS)
+
+
+def _host_allowed(host: str, extra=()) -> bool:
+    """Defeat DNS rebinding: a page on evil.example re-pointed at 127.0.0.1
+    still sends `Host: evil.example`. Accept IP literals, localhost, this
+    machine's name and Tailscale MagicDNS names only."""
+    if not host:
+        return False
+    h = host.strip().lower()
+    if h.startswith("["):                     # [::1]:8099
+        h = h[1:h.find("]")] if "]" in h else h
+    elif h.count(":") == 1:
+        h = h.rsplit(":", 1)[0]
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        pass
+    names = {"localhost", _HOSTNAME, *extra}
+    return h in names or h.endswith(".ts.net") or h.endswith(".localhost")
+
+
+_HOSTNAME = (os.uname().nodename if hasattr(os, "uname") else "").lower()
+_SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy",
+     "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+     "style-src 'self' 'unsafe-inline'; "
+     "font-src 'self'; img-src 'self' data:; connect-src 'self'; "
+     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+)
+
+
 class Handler(BaseHTTPRequestHandler):
     token = ""
     stale_s = 120
+    allow_lan = False
+    extra_hosts = ()
+    timeout = 30            # a client that stalls mid-request no longer pins a thread
 
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body: bytes, ctype: str):
+    def _send(self, code, body: bytes, ctype: str, cache: str = "no-store"):
         try:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
+            for k, v in _SECURITY_HEADERS:
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
@@ -748,10 +873,33 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self):
         if not self.token:
             return True
-        if self.headers.get("X-Token") == self.token:
+        sent = self.headers.get("X-Token") or ""
+        if hmac.compare_digest(sent.encode(), self.token.encode()):
             return True
-        # the PC's own browser (localhost) may control without the token
+        # the PC's own browser (localhost) may control without the token; _gate()
+        # has already refused other websites (Origin) and rebinding (Host)
         return bool(self.client_address) and self.client_address[0] in ("127.0.0.1", "::1")
+
+    def _gate(self, post=False) -> bool:
+        """Checks every request must pass; answers 403 and returns False if not."""
+        why = None
+        if not _client_allowed(self.client_address[0] if self.client_address else "", self.allow_lan):
+            why = "client not on localhost/Tailscale (use --allow-lan)"
+        elif not _host_allowed(self.headers.get("Host", ""), self.extra_hosts):
+            why = "unexpected Host header"
+        elif post:
+            origin = self.headers.get("Origin")
+            # browsers always send Origin on cross-site POSTs; the phone sends none
+            if origin and urlparse(origin).netloc.lower() != (self.headers.get("Host") or "").lower():
+                why = "cross-origin request"
+            # JSON only: a cross-site page cannot send this type without a CORS preflight
+            elif (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                why = "Content-Type must be application/json"
+        if why:
+            self.close_connection = True
+            self._send(403, why.encode(), "text/plain")
+            return False
+        return True
 
     def _read_json(self):
         """Parse the request body; on a bad length or bad JSON answer 400 and return None."""
@@ -766,6 +914,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global _last_stress
+        if not self._gate(post=True):
+            return
         if self.path == "/control":
             if not self._authorized():
                 self._send(403, b"bad token", "text/plain")
@@ -814,7 +964,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Accept one sample (dict) or a batch (list of dicts, oldest first).
         items = payload if isinstance(payload, list) else [payload]
-        items = [_clean(x) for x in items if isinstance(x, dict)]
+        items = [_clean({k: v for k, v in x.items() if k not in _SERVER_ONLY})
+                 for x in items if isinstance(x, dict)]
+        # a clock far in the future would pin the "live" view as connected forever
+        horizon = datetime.now(timezone.utc) + timedelta(days=1)
+        items = [x for x in items if (_parse_ts(x.get("timestamp")) or horizon) < horizon
+                 or x.get("timestamp") is None]
         if not items:
             self._send(400, b"want object or array", "text/plain")
             return
@@ -846,6 +1001,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps(resp).encode(), "application/json")
 
     def do_GET(self):
+        if not self._gate():
+            return
         route = urlparse(self.path)
         path = route.path
         if path in ("/", "/index.html"):
@@ -865,6 +1022,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, EXPLORE_HTML.read_bytes(), "text/html; charset=utf-8")
             except OSError:
                 self._send(500, b"explore.html missing", "text/plain")
+            return
+        if path.startswith("/fonts/"):
+            # only plain file names from collector/fonts: no "..", no sub-folders
+            name = path[len("/fonts/"):]
+            ctype = _FONT_TYPES.get(Path(name).suffix)
+            f = FONTS_DIR / name
+            if ctype and "/" not in name and not name.startswith(".") and f.is_file():
+                self._send(200, f.read_bytes(), ctype, cache="public, max-age=604800")
+            else:
+                self._send(404, b"not found", "text/plain")
             return
         if path == "/history":
             if not self._authorized():
@@ -965,7 +1132,13 @@ def main():
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--bind", default="0.0.0.0",
                     help="0.0.0.0 so the phone can reach it over Tailscale/LAN")
-    ap.add_argument("--token", default="", help="shared secret the phone must send (X-Token)")
+    ap.add_argument("--token", default=os.environ.get("POCKET_WIFI_TOKEN", ""),
+                    help="shared secret the phone must send (X-Token); default: $POCKET_WIFI_TOKEN "
+                         "(meglio della riga di comando, che altri utenti vedono con ps)")
+    ap.add_argument("--allow-lan", action="store_true",
+                    help="accetta client anche fuori da localhost/Tailscale (LAN): token in chiaro su HTTP")
+    ap.add_argument("--allow-host", action="append", default=[],
+                    help="nome host in più accettato nell'header Host (es. un alias in /etc/hosts)")
     ap.add_argument("--stale", type=int, default=120,
                     help="seconds without a sample before the phone is shown as 'fermo'")
     ap.add_argument("--notify-url", default="",
@@ -982,6 +1155,9 @@ def main():
 
     if args.bind not in ("127.0.0.1", "::1", "localhost") and not args.token:
         ap.error("--token è obbligatorio quando --bind espone il collector alla rete")
+
+    if args.token and len(args.token) < 20:
+        print("ATTENZIONE: token corto. Generane uno robusto con:  python3 -c 'import secrets; print(secrets.token_urlsafe(32))'")
 
     global NOTIFY_URL, OFFLINE_MIN
     NOTIFY_URL = args.notify_url
@@ -1009,6 +1185,8 @@ def main():
 
     Handler.token = args.token
     Handler.stale_s = args.stale
+    Handler.allow_lan = args.allow_lan
+    Handler.extra_hosts = tuple(h.lower() for h in args.allow_host)
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
     print(f"Collector in ascolto su {args.bind}:{args.port}  "
           f"(token {'ON' if args.token else 'OFF'})")

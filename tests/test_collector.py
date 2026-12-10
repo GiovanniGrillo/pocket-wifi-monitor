@@ -112,6 +112,9 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(collector.compact(keep_raw_hours=1), (2, 2))
         rows = collector._recent(10, 3)
         self.assertEqual(rows[1]["n"], 40)
+        # the phone re-sending its whole outbox after the restart adds nothing
+        self.assertEqual(collector._store_add([dict(r) for r in recs]), [])
+        self.assertEqual(collector._history(3)["n"], 41)
 
     def test_compaction_splits_on_cell_change_and_gaps(self):
         t0 = (datetime.now().astimezone() - timedelta(days=1)).replace(minute=0, second=0, microsecond=0)
@@ -126,6 +129,85 @@ class CollectorTests(unittest.TestCase):
     def test_recent_data_is_left_raw(self):
         self.write([self.sample(m) for m in (3, 2.5, 2, 1.5, 1)])
         self.assertEqual(collector.compact(keep_raw_hours=6), (5, 5))
+
+    def test_clean_keeps_markup_out_of_numeric_fields(self):
+        d = collector._clean({"batt_temp": "<img src=x onerror=alert(1)>", "http_code": "204",
+                              "sig_band": "x" * 500, "extra": {"a": 1}, "http_ms": float("nan")})
+        self.assertNotIn("batt_temp", d)
+        self.assertEqual(d["http_code"], 204)
+        self.assertEqual(len(d["sig_band"]), collector._MAX_TEXT)
+        self.assertNotIn("extra", d)
+        self.assertNotIn("http_ms", d)
+
+    def test_host_and_client_checks(self):
+        for h in ("127.0.0.1:8099", "localhost:8099", "[::1]:8099", "100.95.1.2:8099", "pc.tail1234.ts.net"):
+            self.assertTrue(collector._host_allowed(h), h)
+        for h in ("evil.example", "evil.example:8099", ""):
+            self.assertFalse(collector._host_allowed(h), h)
+        self.assertTrue(collector._client_allowed("127.0.0.1", False))
+        self.assertTrue(collector._client_allowed("100.101.102.103", False))
+        self.assertFalse(collector._client_allowed("192.168.1.20", False))
+        self.assertTrue(collector._client_allowed("192.168.1.20", True))
+
+
+class HttpGateTests(unittest.TestCase):
+    """End to end: what a hostile web page in the PC's browser can and cannot do."""
+
+    @classmethod
+    def setUpClass(cls):
+        import threading
+        from http.server import ThreadingHTTPServer
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.old = (collector.DATA_DIR, collector.CONTROL_FILE)
+        collector.DATA_DIR = Path(cls.tmp.name)
+        collector.CONTROL_FILE = collector.DATA_DIR / "control.json"
+        collector._store["loaded"] = False
+        collector.Handler.token = "t" * 32
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), collector.Handler)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        collector.DATA_DIR, collector.CONTROL_FILE = cls.old
+        collector._store["loaded"] = False
+        collector.Handler.token = ""
+        cls.tmp.cleanup()
+
+    def req(self, method, path, body=None, headers=None):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse()
+        out = r.status, r.read()
+        c.close()
+        return out
+
+    def test_cross_site_post_is_refused(self):
+        body = json.dumps({"stress": {"budget_mb": 1000}})
+        st, _ = self.req("POST", "/control", body, {"Origin": "https://evil.example",
+                                                    "Content-Type": "application/json"})
+        self.assertEqual(st, 403)
+        st, _ = self.req("POST", "/control", body, {"Content-Type": "text/plain"})
+        self.assertEqual(st, 403)
+
+    def test_dns_rebinding_host_is_refused(self):
+        st, _ = self.req("GET", "/data", headers={"Host": "evil.example:%d" % self.port})
+        self.assertEqual(st, 403)
+
+    def test_same_origin_dashboard_and_phone_still_work(self):
+        host = "127.0.0.1:%d" % self.port
+        st, _ = self.req("POST", "/control", json.dumps({"stop": False}),
+                         {"Origin": "http://" + host, "Content-Type": "application/json"})
+        self.assertEqual(st, 200)
+        sample = {"source": "p", "timestamp": datetime.now(timezone.utc).isoformat(), "sig_rsrp": -90}
+        st, _ = self.req("POST", "/ingest", json.dumps([sample]),
+                         {"Content-Type": "application/json", "X-Token": "t" * 32})
+        self.assertEqual(st, 200)
+        st, body = self.req("GET", "/data")
+        self.assertEqual(st, 200)
 
 
 if __name__ == "__main__":
