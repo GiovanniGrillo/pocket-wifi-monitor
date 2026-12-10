@@ -4,23 +4,26 @@
 
 ## Running the collector
 
-`collector/start.sh` reads `POCKET_WIFI_TOKEN` and starts the collector on port
-8099. If Tailscale is off it switches it on for the session (asking for
-`sudo`) and off again when you stop the collector with Ctrl+C. To run it by
-hand:
+`collector/start.sh` starts the collector on port 8099. If Tailscale is off it
+switches it on for the session (asking for `sudo`) and off again when you stop
+the collector with Ctrl+C. To run it by hand:
 
 ```bash
-export POCKET_WIFI_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3 collector/collector.py
 ```
 
-The token is read from `POCKET_WIFI_TOKEN`; `--token` still works but puts the
-secret on the command line, where any local user can read it with `ps`.
+The first run creates a random token and keeps it in
+`collector/data/config.json` (readable only by you); the phone gets it from
+the installer, so you never type it. To use a token of your own, export
+`POCKET_WIFI_TOKEN` before starting: it takes precedence. `--token` works too
+but puts the secret on the command line, where any local user can read it with
+`ps`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
 | `--port` | `8099` | port to listen on |
-| `--bind` | `0.0.0.0` | address to listen on; a token is required unless it is localhost |
+| `--bind` | `0.0.0.0` | address to listen on |
+| `--token` | saved one | shared secret instead of the one in `data/config.json` (prefer `POCKET_WIFI_TOKEN`) |
 | `--stale` | `120` | seconds without a sample before the phone shows as stopped |
 | `--no-compact` | off | keep every raw sample instead of merging similar ones |
 | `--allow-lan` | off | also answer devices on the home LAN, not only localhost and Tailscale |
@@ -32,8 +35,9 @@ secret on the command line, where any local user can read it with `ps`.
 
 ## Data storage
 
-Samples are kept in `collector/data/remote_YYYYMMDD.jsonl`, one file per day,
-and loaded once at startup; the pages read them from memory. A phone that
+Samples are kept in `collector/data/remote_YYYYMMDD.jsonl`, one file per day
+(the Data page exports CSV when you want a spreadsheet), and loaded once at
+startup; the pages read them from memory. A phone that
 re-sends its outbox is harmless: samples are de-duplicated on
 `(source, timestamp)`.
 
@@ -52,7 +56,8 @@ result. Start with `--no-compact` to keep every raw sample.
 
 The collector speaks plain HTTP and relies on Tailscale's WireGuard encryption
 in transit, so never expose it on a public interface without a TLS reverse
-proxy. It refuses to listen on a non-local address without a token.
+proxy. It always has a token: the one created on the first run, if you did not
+give one.
 
 Built-in protections:
 
@@ -66,6 +71,9 @@ Built-in protections:
   stress test, stop the sensor or inject samples through the localhost exemption;
 - every stored value is checked (numbers must be numbers, text is capped) and
   the pages escape what they show;
+- a pairing link (`/p/<code>`) is made only from this PC's dashboard, lasts
+  30 minutes, and stops working as soon as a newer one is made; it is the only
+  thing that hands out the token, and only to Tailscale devices;
 - pages are served with a Content-Security-Policy, `nosniff` and no framing,
   and load nothing from third parties (the fonts are in `collector/fonts/`).
 
@@ -78,7 +86,9 @@ python3 collector/collector.py --bind "$(tailscale ip -4 | head -1)"
 ## API
 
 All endpoints need the token in the `X-Token` header (requests from the PC
-itself are allowed without it, after the checks above).
+itself are allowed without it, after the checks above), except the pairing link,
+where the code stands in for it. Large responses are gzip-compressed when the
+client asks for it.
 
 | Endpoint | Method | What it does |
 | --- | --- | --- |
@@ -87,6 +97,10 @@ itself are allowed without it, after the checks above).
 | `/history?days=N` | GET | aggregates, series and verdict inputs for the last N days |
 | `/recent?n=&days=&meta=1` | GET | the last samples, compacted for the tables |
 | `/control` | GET / POST | remote stop flag and stress-test command |
+| `/pair` | POST | a new pairing code, with its link, command and QR code (SVG) |
+| `/p/<code>` | GET | the page the phone opens from the QR code |
+| `/p/<code>/install.sh` | GET | the phone installer, with this collector's address and token |
+| `/agent/<file>` | GET | the agent files the phone installs and updates from |
 
 Pages: `/` (Overview), `/stats` (Analysis), `/explore` (Data).
 
@@ -96,7 +110,7 @@ From the dashboard, or with `POST /control`, even from outside the house:
 
 - **Stop / resume the sensor.** The phone reads the flag on its next cycle and
   exits cleanly. A stopped agent cannot be restarted remotely: clear the flag
-  with *Resume sensor*, then run `avvia.sh` (or `run_agent.sh`) again in Termux.
+  with *Resume sensor*, then run `bash ~/.pocket-wifi/start.sh` in Termux.
 - **On-demand stress test.** Multi-stream download plus latency under load,
   with a data budget chosen at the time. The result comes back on the
   dashboard.

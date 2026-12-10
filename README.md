@@ -33,32 +33,25 @@ nothing is lost.
 You need [Tailscale](https://tailscale.com) on both devices (free, same
 account) and Python 3.9+ on the PC.
 
-**1. On the PC**: create a token once and start the collector.
+**1. On the PC**: start the collector.
 
 ```bash
-export POCKET_WIFI_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-echo "$POCKET_WIFI_TOKEN"           # note it: the phone needs the same one
-tailscale ip -4                     # note it: the phone needs this address
 cd collector && ./start.sh          # then open http://127.0.0.1:8099
 ```
 
-To keep the same token after a reboot, put the `export` line in `~/.bashrc`
-with the printed value.
+The first run creates the token by itself: nothing to configure.
 
-**2. On the phone**: install **Termux** and **Termux:API** from F-Droid, plus
-Tailscale. Copy these five files from `agent/` to the phone's `Download`
-folder: `avvia.sh`, `phone_agent.py`, `bands.py`, `run_agent.sh`,
-`boot-start-agent.sh`. Then in Termux:
+**2. Add the phone**: press **Add phone** in the dashboard. On the phone,
+install Tailscale (same account as the PC) and, from F-Droid, **Termux**,
+**Termux:API** and **Termux:Boot** (open it once). Then scan the QR code: the
+page that opens has a one-line command and a *Copy* button. Paste it into
+Termux and press Enter.
 
-```bash
-termux-setup-storage                          # once, tap "Allow"
-bash ~/storage/shared/Download/avvia.sh
-```
+![Add a phone: QR code and one command](docs/add-phone.jpg)
 
-The first run installs what is missing, asks for the PC's Tailscale address and
-the token, checks that the phone can read the cell and reach the PC, sets up
-auto-start after a reboot and starts measuring. Later runs ask nothing: use the
-same command after copying updated files.
+The command installs what is missing, connects the phone to your PC (address
+and token come from the PC: nothing to type), sets up the auto-start after a
+reboot and starts measuring. The dialog shows when the first data arrives.
 
 **3. Leave the phone on the charger** and check the dashboard. Battery and
 permission settings that keep readings coming with the screen off are in
@@ -111,7 +104,9 @@ Also included:
 | What you see | What to do |
 | --- | --- |
 | Dashboard says *offline* | Is the agent running in Termux? Is Tailscale on, on both devices? |
-| Phone prints `uplink NO` | Wrong IP or token, or the collector is stopped. `avvia.sh` checks the PC for you |
+| Phone prints `uplink NO` | The collector is stopped, or Tailscale is off on one of the two devices |
+| *Link expired* on the phone | Press **Add phone** again: a link lasts 30 minutes |
+| The agent stopped on the phone | In Termux: `bash ~/.pocket-wifi/start.sh` |
 | Signal fields empty, connectivity fine | Termux:API permissions: [docs/PHONE.md](docs/PHONE.md#check-that-it-works) |
 | Gaps in the chart at night | Android in deep sleep stops reporting the cell: [docs/PHONE.md](docs/PHONE.md#signal-gaps-with-the-screen-off) |
 | `403` opening the dashboard from another device | Use the PC's Tailscale address, not the home LAN one (or start with `--allow-lan`) |
@@ -119,8 +114,8 @@ Also included:
 ## Project layout
 
 ```text
-agent/       on the phone: sampling, outbox, setup scripts (avvia.sh)
-collector/   on the PC: receiver, storage, the three pages, fonts
+agent/       on the phone: sampling, outbox, installer and start script
+collector/   on the PC: receiver, storage, the pages, pairing (QR code), fonts
 tools/       optional PC-side tools (ADB signal reader, tethering stress test)
 tests/       unit tests on synthetic data
 docs/        guides and screenshots
@@ -138,8 +133,9 @@ docs/        guides and screenshots
 Real samples contain the carrier and cell identifiers, which can locate the
 phone, so `collector/data/` is git-ignored and never leaves your PC. The
 collector answers only this PC and your Tailscale devices, every API needs the
-token, and other websites open in your browser cannot reach it. It speaks plain
-HTTP: keep it on Tailscale, never on a public interface. Details in
+token (created on the first run, kept in `collector/data/config.json`), and
+other websites open in your browser cannot reach it. It speaks plain HTTP: keep
+it on Tailscale, never on a public interface. Details in
 [docs/USAGE.md](docs/USAGE.md#security).
 
 ## License

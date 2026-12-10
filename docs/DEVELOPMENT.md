@@ -13,7 +13,9 @@ The tests use synthetic data only:
 - `test_bands.py`: band decoding and signal classification;
 - `test_http_check.py`: the connectivity probe (204 vs captive portals);
 - `test_collector.py`: aggregation, malformed and duplicate records,
-  compaction, and the HTTP checks (cross-site requests, DNS rebinding);
+  compaction, the HTTP checks (cross-site requests, DNS rebinding), pairing,
+  the token file, gzip and the QR encoder (compared with `qrencode` when it is
+  installed);
 - `test_outbox.py`: the phone's outbox delivery and rotation.
 
 ## Sample format

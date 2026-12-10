@@ -33,32 +33,26 @@ dopo: non si perde niente.
 Servono [Tailscale](https://tailscale.com) su entrambi i dispositivi (gratis,
 stesso account) e Python 3.9+ sul PC.
 
-**1. Sul PC**: crea un token una volta e avvia il collector.
+**1. Sul PC**: avvia il collector.
 
 ```bash
-export POCKET_WIFI_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-echo "$POCKET_WIFI_TOKEN"           # segnatelo: serve uguale sul telefono
-tailscale ip -4                     # segnatelo: è l'indirizzo per il telefono
 cd collector && ./start.sh          # poi apri http://127.0.0.1:8099
 ```
 
-Per tenere lo stesso token dopo un riavvio, metti la riga `export` in
-`~/.bashrc` con il valore stampato.
+Il primo avvio crea da solo il token: non c'è niente da configurare.
 
-**2. Sul telefono**: installa **Termux** e **Termux:API** da F-Droid, più
-Tailscale. Copia questi cinque file da `agent/` nella cartella `Download` del
-telefono: `avvia.sh`, `phone_agent.py`, `bands.py`, `run_agent.sh`,
-`boot-start-agent.sh`. Poi in Termux:
+**2. Aggiungi il telefono**: premi **Aggiungi telefono** nella dashboard. Sul
+telefono installa Tailscale (stesso account del PC) e, da F-Droid, **Termux**,
+**Termux:API** e **Termux:Boot** (aprilo una volta). Poi inquadra il QR code:
+la pagina che si apre ha un comando di una riga e il pulsante *Copia*.
+Incollalo in Termux e premi Invio.
 
-```bash
-termux-setup-storage                          # una volta, tocca "Consenti"
-bash ~/storage/shared/Download/avvia.sh
-```
+![Aggiungi un telefono: QR code e un comando](docs/add-phone.jpg)
 
-La prima volta installa quello che manca, chiede l'indirizzo Tailscale del PC e
-il token, controlla che il telefono legga la cella e raggiunga il PC, imposta
-l'avvio automatico dopo un riavvio e inizia a misurare. Le volte dopo non
-chiede niente: usa lo stesso comando anche dopo aver copiato file aggiornati.
+Il comando installa quello che manca, collega il telefono al PC (indirizzo e
+token arrivano dal PC: non devi scrivere niente), imposta l'avvio automatico
+dopo un riavvio e inizia a misurare. La finestra ti avvisa quando arrivano i
+primi dati.
 
 **3. Lascia il telefono in carica** e guarda la dashboard. Le impostazioni di
 batteria e permessi che tengono vive le letture a schermo spento sono in
@@ -111,7 +105,9 @@ Inoltre:
 | Cosa vedi | Cosa fare |
 | --- | --- |
 | La dashboard dice *offline* | L'agente gira in Termux? Tailscale è acceso su entrambi? |
-| Il telefono stampa `uplink NO` | IP o token sbagliati, o collector fermo. `avvia.sh` controlla il PC per te |
+| Il telefono stampa `uplink NO` | Il collector è fermo, o Tailscale è spento su uno dei due dispositivi |
+| *Link scaduto* sul telefono | Premi di nuovo **Aggiungi telefono**: un link dura 30 minuti |
+| L'agente si è fermato sul telefono | In Termux: `bash ~/.pocket-wifi/start.sh` |
 | Campi del segnale vuoti, connessione ok | Permessi di Termux:API: [docs/PHONE.md](docs/PHONE.md#check-that-it-works) |
 | Buchi nel grafico di notte | Android in sonno profondo smette di riportare la cella: [docs/PHONE.md](docs/PHONE.md#signal-gaps-with-the-screen-off) |
 | `403` aprendo la dashboard da un altro dispositivo | Usa l'indirizzo Tailscale del PC, non quello della LAN di casa (o avvia con `--allow-lan`) |
@@ -119,8 +115,8 @@ Inoltre:
 ## Struttura
 
 ```text
-agent/       sul telefono: misure, outbox, script di installazione (avvia.sh)
-collector/   sul PC: ricevitore, archivio, le tre pagine, font
+agent/       sul telefono: misure, outbox, installazione e script di avvio
+collector/   sul PC: ricevitore, archivio, le pagine, collegamento (QR code), font
 tools/       strumenti facoltativi lato PC (segnale via ADB, stress test in tethering)
 tests/       test su dati sintetici
 docs/        guide e screenshot
@@ -138,10 +134,10 @@ docs/        guide e screenshot
 I campioni veri contengono operatore e identificativi di cella, che possono
 localizzare il telefono: per questo `collector/data/` è escluso da git e non
 lascia mai il tuo PC. Il collector risponde solo a questo PC e ai tuoi
-dispositivi Tailscale, ogni API richiede il token, e gli altri siti aperti nel
-browser non possono raggiungerlo. Parla HTTP semplice: tienilo su Tailscale,
-mai su un'interfaccia pubblica. Dettagli in
-[docs/USAGE.md](docs/USAGE.md#security).
+dispositivi Tailscale, ogni API richiede il token (creato al primo avvio, in
+`collector/data/config.json`), e gli altri siti aperti nel browser non possono
+raggiungerlo. Parla HTTP semplice: tienilo su Tailscale, mai su un'interfaccia
+pubblica. Dettagli in [docs/USAGE.md](docs/USAGE.md#security).
 
 ## Licenza
 
