@@ -561,42 +561,6 @@ def _recent(n: int, days: int = 2, with_total: bool = False):
     return (rows, total) if with_total else rows
 
 
-def _conclusions(h: dict) -> list:
-    """Plain-language takeaways from the aggregates (rule-based, Italian)."""
-    c = []
-    n = h["n"]
-    if n == 0:
-        return ["Ancora nessun dato: appena il telefono inizia a inviare, qui compaiono le statistiche."]
-    med = h["rsrp"].get("median")
-    if med is not None:
-        if med >= -90:
-            c.append(f"Segnale mediano RSRP {med} dBm: **buono**, presa solida.")
-        elif med >= -100:
-            c.append(f"Segnale mediano RSRP {med} dBm: **discreto**, utilizzabile.")
-        elif med >= -110:
-            c.append(f"Segnale mediano RSRP {med} dBm: **scarso**, al limite — rischioso per usi pesanti.")
-        else:
-            c.append(f"Segnale mediano RSRP {med} dBm: **molto scarso**, presa critica.")
-    okq = h.get("pct_ok_quality")
-    if okq is not None:
-        c.append(f"Qualità ≥ discreta per il **{okq}%** del tempo → "
-                 + ("stabile." if okq >= 80 else "ballerina, con cali frequenti." if okq < 50 else "accettabile ma con cali."))
-    up = h.get("uplink_ok_pct")
-    if up is not None:
-        c.append(f"Dato realmente funzionante (http 204) nel **{up}%** dei campioni"
-                 + (" → link affidabile." if up >= 95 else " → ci sono buchi di connettività."))
-    if h.get("band_main"):
-        low = h.get("low_band_pct", 0)
-        c.append(f"Banda prevalente **{h['band_main']}**"
-                 + (f"; banda bassa (sub-GHz, buona portata) nel {low}% del tempo." if low else
-                    "; nessuna banda bassa (sub-GHz) → portata/penetrazione muri limitata."))
-    if h.get("trend"):
-        c.append(h["trend"])
-    c.append("Per sapere quanta banda regge (es. 2 Netflix + domotica) fai un `stresstest.py` "
-             "via tethering: queste statistiche misurano la presa, non la velocità sotto carico.")
-    return c
-
-
 def _rsrp(d):
     v = d.get("sig_rsrp")
     return v if isinstance(v, int) and not isinstance(v, bool) else None
@@ -622,7 +586,7 @@ def _compute_history(days: int) -> dict:
     n = sum(_w(d) for _, d in samples)
     h = {"window_days": days, "n": n, "records": len(samples)}
     if not samples:
-        h.update({"rsrp": {}, "quality_pct": {}, "series": [], "conclusions": _conclusions(h)})
+        h.update({"rsrp": {}, "quality_pct": {}, "series": []})
         return h
 
     first = samples[0][0]
@@ -728,16 +692,8 @@ def _compute_history(days: int) -> dict:
                 late.append((v, w))
             acc += w
         diff = round(_wmedian(late) - _wmedian(early))
-        # Structured trend so the UI can localise it; the Italian sentence
-        # below stays only for the server-side _conclusions list.
-        h["trend_db"] = abs(diff)
-        if abs(diff) >= 3:
-            h["trend_dir"] = "up" if diff > 0 else "down"
-            h["trend"] = (f"Andamento: il segnale è {'migliorato' if diff > 0 else 'peggiorato'} "
-                          f"di ~{abs(diff)} dB dall'inizio del periodo.")
-        else:
-            h["trend_dir"] = "flat"
-            h["trend"] = "Andamento: segnale sostanzialmente stabile nel periodo."
+        h["trend_db"] = abs(diff)          # the page words it in its own language
+        h["trend_dir"] = ("up" if diff > 0 else "down") if abs(diff) >= 3 else "flat"
 
     # Breakdown by hour-of-day — reveals peak-hour congestion.
     empty = {"rsrp": [], "okq": 0, "up": 0, "n": 0}
@@ -761,7 +717,6 @@ def _compute_history(days: int) -> dict:
     h["data_stress_mb"] = round(stress_mb, 1)
     h["data_used_mb"] = round(stress_mb + agent_mb, 1)
 
-    h["conclusions"] = _conclusions(h)
     h["last_stress"] = dict(_last_stress)
     return h
 
@@ -795,8 +750,8 @@ _ts_ip = {"ip": "", "at": 0.0}
 
 
 def _tailscale_ip() -> str:
-    """This PC's Tailscale IPv4 (cached a minute), or ''."""
-    if time.monotonic() - _ts_ip["at"] < 60:
+    """This PC's Tailscale IPv4 (cached a minute, a miss only 5 s), or ''."""
+    if time.monotonic() - _ts_ip["at"] < (60 if _ts_ip["ip"] else 5):
         return _ts_ip["ip"]
     ip = ""
     if shutil.which("tailscale"):
@@ -810,7 +765,21 @@ def _tailscale_ip() -> str:
 
 
 # One pairing code at a time: valid PAIR_TTL_S, replaced when a new one is made.
-_pair = {"code": "", "until": 0.0}
+# `step` follows the phone: waiting -> opened (QR page) -> installing (installer
+# downloaded) -> connected (first sample after that), for the dashboard dialog.
+_pair = {"code": "", "until": 0.0, "step": "", "since": 0.0, "source": ""}
+_PAIR_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # nothing to confuse when typed: no 0/o, 1/l/i
+
+
+def _new_pair_code() -> str:
+    return "".join(secrets.choice(_PAIR_ALPHABET) for _ in range(8))
+
+
+def _pair_step(step: str):
+    """Advance the pairing progress (never backwards)."""
+    order = ("waiting", "opened", "installing", "connected")
+    if order.index(step) > order.index(_pair["step"] or "waiting"):
+        _pair.update(step=step, since=time.time())
 
 
 def _pair_valid(code: str) -> bool:
@@ -1017,9 +986,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(403, b"bad token", "text/plain")
                 return
             base = self._public_base()
-            code = secrets.token_urlsafe(6)
+            code = _new_pair_code()
             with _lock:
-                _pair.update(code=code, until=time.monotonic() + PAIR_TTL_S)
+                _pair.update(code=code, until=time.monotonic() + PAIR_TTL_S, step="waiting",
+                             since=time.time(), source="")
             out = {"code": code, "expires_s": PAIR_TTL_S, "base": base}
             if base:
                 page = f"{base}/p/{code}"
@@ -1041,13 +1011,14 @@ class Handler(BaseHTTPRequestHandler):
                  for x in items if isinstance(x, dict)]
         # a clock far in the future would pin the "live" view as connected forever
         horizon = datetime.now(timezone.utc) + timedelta(days=1)
-        items = [x for x in items if (_parse_ts(x.get("timestamp")) or horizon) < horizon
-                 or x.get("timestamp") is None]
+        items = [x for x in items if not x.get("timestamp")
+                 or (_parse_ts(x.get("timestamp")) or horizon) < horizon]
         if not items:
             self._send(400, b"want object or array", "text/plain")
             return
         for it in items:
-            it.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
+            if not it.get("timestamp"):          # missing, null or "": received now
+                it["timestamp"] = datetime.now(timezone.utc).isoformat()
         with _lock:
             try:
                 # catch-up re-sends of samples we already hold are acked but not stored again
@@ -1062,12 +1033,21 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 self._send(500, f"store error: {e}".encode(), "text/plain")
                 return
-            # the live view shows the last radio sample (or stop notice), not a stress result
-            last = next((x for x in reversed(items) if x.get("kind") != "stress_result"), None)
-            if last is not None:
-                _latest["ts"] = _parse_ts(last.get("timestamp")) or datetime.now(timezone.utc)
-                _latest["fields"] = last
-                _latest["source"] = str(last.get("source", "phone"))
+            # the live view shows the newest radio sample (or stop notice), never a
+            # stress result, and never goes back in time: a late outbox, a resent
+            # batch or a second phone catching up must not make it look offline
+            live = [(_parse_ts(x.get("timestamp")), x) for x in items if x.get("kind") != "stress_result"]
+            live = [(t, x) for t, x in live if t is not None]
+            if live:
+                ts, last = max(live, key=lambda p: p[0])
+                if _latest["ts"] is None or ts >= _latest["ts"]:
+                    _latest["ts"], _latest["fields"] = ts, last
+                    _latest["source"] = str(last.get("source", "phone"))
+            if _pair["step"] == "installing" and any(
+                    (_parse_ts(x.get("timestamp")) or datetime.min.replace(tzinfo=timezone.utc)).timestamp()
+                    >= _pair["since"] - 5 for x in fresh):
+                _pair_step("connected")
+                _pair["source"] = str(fresh[-1].get("source", "phone"))
             resp = {"ok": True, "n": len(items), "stop": bool(_control.get("stop")),
                     "stress": _control.get("stress")}
         _check_alerts(fresh)
@@ -1108,9 +1088,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             base = self._public_base() or f"http://{self.headers.get('Host', '')}"
             if len(parts) == 4 and parts[3] == "install.sh":
+                with _lock:
+                    _pair_step("installing")
                 self._send(200, _installer(base, self.token), "text/x-shellscript; charset=utf-8")
                 return
             if len(parts) == 3:
+                with _lock:
+                    _pair_step("opened")
                 page = f"{base}/p/{code}"
                 html = (PAIR_HTML.read_text()
                         .replace("@@COMMAND@@", _html_attr(f"curl -fsSL {page}/install.sh | bash"))
@@ -1181,6 +1165,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(rows, ensure_ascii=False).encode(),
                        "application/json; charset=utf-8")
             return
+        if path == "/pair":
+            if not self._authorized():
+                self._send(403, b"bad token", "text/plain")
+                return
+            with _lock:
+                live = bool(_pair["code"]) and time.monotonic() < _pair["until"]
+                out = {"step": (_pair["step"] or "waiting") if live else "expired",
+                       "source": _pair["source"]}
+            self._send(200, json.dumps(out).encode(), "application/json")
+            return
         if path == "/control":
             if not self._authorized():
                 self._send(403, b"bad token", "text/plain")
@@ -1210,7 +1204,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"not found", "text/plain")
 
 
-def _tailscale_reminder():
+def _tailscale_reminder(port=8099):
     """Remind to turn Tailscale on. Tailscale is kept off by default on this PC
     (no 24/7 background use); without it the phone can't deliver from outside."""
     if not shutil.which("tailscale"):
@@ -1230,7 +1224,7 @@ def _tailscale_reminder():
     print("-" * 60)
     if up:
         print(f"✓ Tailscale ATTIVO" + (f"  (IP: {ip})" if ip else ""))
-        print(f"  Il telefono ti raggiunge da fuori su http://{ip or '<IP>'}:{{porta}}")
+        print(f"  Il telefono ti raggiunge da fuori su http://{ip or '<IP>'}:{port}")
     else:
         print("⚠  Tailscale è SPENTO — il telefono NON potrà mandarti i dati da fuori.")
         print("   Accendilo prima:")
@@ -1291,7 +1285,7 @@ def main():
     if _control.get("stop"):
         print("NB: flag STOP attivo → il sensore si fermerà/resterà fermo. "
               "Per riattivarlo: dashboard 'Riprendi' o POST /control {\"stop\":false}.")
-    _tailscale_reminder()
+    _tailscale_reminder(args.port)
 
     Handler.token = args.token
     Handler.stale_s = args.stale

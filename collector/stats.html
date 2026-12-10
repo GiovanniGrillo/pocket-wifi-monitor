@@ -11,20 +11,20 @@
 <style>
   :root{
     /* minimal editorial palette: warm neutral, one desaturated data trio */
-    --accent:#3f7d54;--warn:#b5862f;--bad:#b5524b;
+    --accent:#377049;--warn:#b5862f; --warn-text:#856220;--bad:#a3473f;
     --radius:12px;--radius-sm:9px;--shadow:none;
     --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
     --sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     /* light default */
     --bg:#f1f0ec;--panel:#ffffff;--panel-2:#f6f5f1;--line:#e4e2db;--line-soft:#ece9e1;--line-strong:#d6d3ca;
-    --txt:#1b1a17;--dim:#6a6760;--faint:#9c978c;
+    --txt:#1b1a17;--dim:#5d5a54;--faint:#716c64;
     --ink-pill:#1b1a17;--pill-ink:#f1f0ec;--bar:#cfcbc0;
     --ink:var(--txt);--ok:var(--accent);  /* aliases shared with the other pages */
   }
   @media (prefers-color-scheme:dark){
-    :root:not([data-theme="light"]){--bg:#141310;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-soft:#242219;--line-strong:#3a382f;--txt:#ece9e1;--dim:#9c978c;--faint:#6a6760;--accent:#6aa77f;--warn:#d2a24e;--bad:#cf6f67;--ink-pill:#ece9e1;--pill-ink:#141310;--bar:#4a473f;}
+    :root:not([data-theme="light"]){--bg:#141310;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-soft:#242219;--line-strong:#3a382f;--txt:#ece9e1;--dim:#9c978c;--faint:#8d887e;--accent:#6aa77f;--warn:#d2a24e;--warn-text:#d2a24e;--bad:#cf6f67;--ink-pill:#ece9e1;--pill-ink:#141310;--bar:#4a473f;}
   }
-  :root[data-theme="dark"]{--bg:#141310;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-soft:#242219;--line-strong:#3a382f;--txt:#ece9e1;--dim:#9c978c;--faint:#6a6760;--accent:#6aa77f;--warn:#d2a24e;--bad:#cf6f67;--ink-pill:#ece9e1;--pill-ink:#141310;--bar:#4a473f;}
+  :root[data-theme="dark"]{--bg:#141310;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-soft:#242219;--line-strong:#3a382f;--txt:#ece9e1;--dim:#9c978c;--faint:#8d887e;--accent:#6aa77f;--warn:#d2a24e;--warn-text:#d2a24e;--bad:#cf6f67;--ink-pill:#ece9e1;--pill-ink:#141310;--bar:#4a473f;}
   *{box-sizing:border-box;}
   html{scroll-behavior:smooth;scrollbar-gutter:stable;}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;}
@@ -51,7 +51,7 @@
   .seg button{font:inherit;font-size:12.5px;font-weight:600;background:none;color:var(--faint);border:0;padding:3px 0;cursor:pointer;transition:color .15s;letter-spacing:.2px;}
   .seg button:hover{color:var(--dim);}
   .seg button.on{color:var(--txt);box-shadow:inset 0 -2px 0 var(--txt);font-weight:700;}
-  :focus-visible{outline:2px solid color-mix(in srgb,var(--txt) 40%,transparent);outline-offset:2px;}
+  :focus-visible{outline:2px solid var(--txt);outline-offset:2px;}
 
   /* shell: sidebar + content */
   .shell{display:flex;min-height:100dvh;}
@@ -103,7 +103,7 @@
   .hero{display:flex;gap:28px;align-items:baseline;flex-wrap:wrap;padding:8px 0 24px;margin-bottom:0;border-bottom:1px solid var(--line);}
   .badge{font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:700;padding:0;border:0;background:none;white-space:nowrap;}
   #potLvl{display:inline-block;max-width:100%;white-space:normal;}
-  .badge.good{color:var(--accent);} .badge.borderline{color:var(--warn);} .badge.bad{color:var(--bad);} .badge.unknown{color:var(--faint);}
+  .badge.good{color:var(--accent);} .badge.borderline{color:var(--warn-text);} .badge.bad{color:var(--bad);} .badge.unknown{color:var(--faint);}
   .hero .badge{font-size:22px;font-weight:800;letter-spacing:-.4px;text-transform:none;line-height:1.1;}
   .hero .for{font-size:11.5px;color:var(--faint);}
   .hero .summary{font-size:14.5px;color:var(--txt);max-width:60ch;line-height:1.6;text-wrap:pretty;}
@@ -116,7 +116,7 @@
   .kpi .v{font-size:25px;font-weight:700;letter-spacing:-.6px;margin-top:3px;font-variant-numeric:tabular-nums;}
   .kpi .v small{font-size:12px;color:var(--dim);font-weight:500;}
   .kpi .cap{font-size:10.5px;color:var(--faint);margin-top:3px;line-height:1.4;}
-  .v.good{color:var(--accent);} .v.warn{color:var(--warn);} .v.bad{color:var(--bad);}
+  .v.good{color:var(--accent);} .v.warn{color:var(--warn-text);} .v.bad{color:var(--bad);}
 
   .card{background:none;border:0;border-radius:0;box-shadow:none;padding:24px 0;margin:0;border-bottom:1px solid var(--line);}
   .card:last-child{border-bottom:0;}
@@ -163,9 +163,24 @@
   .side-pref{font:inherit;font-size:12px;font-weight:600;color:var(--faint);background:none;border:0;padding:0 4px;cursor:pointer;transition:color .15s;line-height:1;display:inline-flex;align-items:center;justify-content:center;min-width:22px;}
   .side-pref:hover{color:var(--ink);}
   .side-pref svg{display:block;}
+  /* keyboard: jump past the sidebar */
+  .skip{position:absolute;left:-9999px;top:8px;z-index:100;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none;}
+  .skip:focus{left:8px;}
+  /* theme / language buttons: big enough to hit (WCAG 2.2: 24px minimum) */
+  .side-pref{min-width:32px;min-height:32px;}
+  @media (max-width:900px){
+    .side-link{height:44px;}
+    .seg button,.toggle button{min-height:36px;}
+    .pager button{min-width:40px;min-height:40px;}
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important;}}
+  /* reserve the space of what the data fills in, so nothing jumps while loading */
+  #summary{min-height:46px;} #kpis{min-height:114px;} #dayStrip{min-height:66px;} #dayInfo,#hourCallout{min-height:19px;}
+  @media (max-width:600px){#summary{min-height:92px;} #kpis{min-height:235px;} #dayInfo{min-height:38px;}}
 </style>
 </head>
 <body>
+<a class="skip" id="skipLink" href="#top">Skip to content</a>
 <div class="shell" id="app">
   <div class="scrim" id="scrim"></div>
   <aside class="sidebar">
@@ -197,7 +212,7 @@
           <button class="profile-trigger" id="profileButton" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Usage profile"></button>
           <div class="profile-options" id="profileOptions" role="listbox" aria-label="Usage profile options"></div>
         </div>
-        <span id="customWrap" style="display:none"><input type="number" id="customMbps" min="1" max="1000" value="10"> <span class="muted" id="t_target">target Mbps</span></span>
+        <label id="customWrap" for="customMbps" style="display:none"><input type="number" id="customMbps" min="1" max="1000" value="10"> <span class="muted" id="t_target">target Mbps</span></label>
       </div>
     </header>
 
@@ -211,7 +226,7 @@
   <!-- verdict + plain summary -->
   <section class="hero">
     <div class="col"><span class="badge unknown" id="vLvl">—</span><span class="for" id="vFor"></span></div>
-    <div class="summary" id="summary"></div>
+    <div class="summary" id="summary">&nbsp;</div>
   </section>
 
   <!-- signal meter -->
@@ -268,7 +283,7 @@
 <script>
 const $=id=>document.getElementById(id);
 const dash=v=>(v===undefined||v===null||v==="")?null:v;
-let days=30,last=null,lang=localStorage.getItem("pw_lang")||"en",selectedDay=null;
+let days=30,last=null,lang=localStorage.getItem("pw_lang")||((navigator.language||"").toLowerCase().startsWith("it")?"it":"en"),selectedDay=null;
 const L=(en,it)=>lang==="it"?it:en;
 
 const PROFILES={family:{mbps:15,latSoft:120,latHard:250},uhd4k:{mbps:30,latSoft:150,latHard:300},
@@ -302,8 +317,9 @@ function fillLabels(){
   $("nav_analytics").textContent=L("Analytics","Analisi");
   $("nav_data").textContent=L("Data","Dati");
   $("nav_add").textContent=L("Add phone","Aggiungi telefono");
-  $("t_target").textContent=L("target Mbps","target Mbps");
+  $("t_target").textContent=L("target Mbps","Mbps richiesti");
   $("t_range").textContent=L("Window","Finestra");
+  $("skipLink").textContent=L("Skip to content","Vai al contenuto");
   $("segDays").querySelector('[data-d="1"]').textContent=L("24 hours","24 ore");
   $("segDays").querySelector('[data-d="7"]').textContent=L("7 days","7 giorni");
   $("segDays").querySelector('[data-d="30"]').textContent=L("30 days","30 giorni");
@@ -324,6 +340,7 @@ function fillLabels(){
   profileButton.textContent=profName(profile);
   profileOptions.innerHTML=Object.keys(PROFILES).map(id=>`<button class="profile-option" type="button" role="option" data-profile="${id}" aria-selected="${id===profile}">${profName(id)}</button>`).join("");
   $("customWrap").style.display=profile==="custom"?"":"none";
+  $("vFor").textContent=L("for","per")+" “"+profName(profile)+"”";
   $("gloss").innerHTML=[
     ["RSRP",L("signal power. Above −100 dBm is fine, below −110 is critical.","potenza del segnale. Sopra −100 dBm va bene, sotto −110 è critico.")],
     ["SINR",L("signal cleanliness. Higher = faster/steadier; near 0 = slow.","pulizia del segnale. Più alto = più veloce/stabile; vicino a 0 = lento.")],
@@ -352,7 +369,7 @@ function renderKpis(h){
 function renderMeter(h){
   const r=h.rsrp||{},s=sig(r.median);
   $("meterWord").textContent=s.w;$("meterWord").className="w "+(s.cls==="good"?"":"");
-  $("meterWord").style.color=s.cls==="good"?"var(--accent)":s.cls==="warn"?"var(--warn)":s.cls==="bad"?"var(--bad)":"var(--faint)";
+  $("meterWord").style.color=s.cls==="good"?"var(--accent)":s.cls==="warn"?"var(--warn-text)":s.cls==="bad"?"var(--bad)":"var(--faint)";
   $("meterNum").textContent=r.median!=null?`${r.median} dBm (min ${r.min} · max ${r.max})`:"";
   $("meterMark").style.left=(s.pos*100).toFixed(1)+"%";
   $("meterMark").style.display=r.median!=null?"":"none";
@@ -389,7 +406,7 @@ function renderByDay(h){
   const qc=v=>v==null?"var(--line)":v>=80?"var(--accent)":v>=50?"var(--warn)":"var(--bad)";
   $("dayStrip").innerHTML=bd.map(d=>{const[,m,dd]=d.date.split("-");
     const detail=L(`${d.date}: ${d.rsrp_median==null?L("no signal value","nessun valore del segnale"):`median ${d.rsrp_median} dBm`}, ${d.ok_quality_pct??"—"}% usable, ${d.n} samples`,
-      `${d.date}: ${d.rsrp_median==null?L("nessun valore del segnale","no signal value"):`mediana ${d.rsrp_median} dBm`}, ${d.ok_quality_pct??"—"}% usabile, ${d.n} campioni`);
+      `${d.date}: ${d.rsrp_median==null?"nessun valore del segnale":`mediana ${d.rsrp_median} dBm`}, ${d.ok_quality_pct??"—"}% usabile, ${d.n} campioni`);
     return `<button type="button" class="daycell${d.date===selectedDay?' sel':''}" data-day="${d.date}" aria-pressed="${d.date===selectedDay}" title="${detail}"><span class="dq" style="background:${qc(d.ok_quality_pct)};display:block"></span><span class="dd">${dd}/${m}</span><span class="dp">${d.ok_quality_pct==null?'—':d.ok_quality_pct+'%'}</span></button>`;}).join("");
   const sel=$("dayStrip").querySelector(".daycell.sel"); if(sel) sel.scrollIntoView({inline:"center",block:"nearest"});
   renderDayDetail(bd);
@@ -510,6 +527,7 @@ function summarySentence(h,level){
   const rsrp=(h.rsrp||{}).median,okq=h.pct_ok_quality,up=h.uplink_ok_pct;
   let worstTxt="";const wd=(h.by_hour||[]).filter(b=>b.n&&b.ok_quality_pct!=null);
   if(wd.length){const w=wd.reduce((a,b)=>b.ok_quality_pct<a.ok_quality_pct?b:a);worstTxt=L(` Weakest around ${w.hour}:00.`,` Più debole verso le ${w.hour}:00.`);}
+  if(rsrp==null) return L(`No signal value in this window (the phone did not report it); data worked ${up}% of the time.`,`Nessun valore del segnale in questa finestra (il telefono non l'ha riportato); il dato ha funzionato nel ${up}% del tempo.`);
   const verdict={good:L("should comfortably cover","dovrebbe coprire comodamente"),borderline:L("is borderline for","è al limite per"),bad:L("is likely not enough for","probabilmente non basta per"),unknown:L("needs more data for","ha bisogno di più dati per")}[level];
   return L(
     `Signal is typically ${sig(rsrp).w} (${rsrp} dBm), usable ${okq}% of the time, data reliable ${up}%.${worstTxt} This connection ${verdict} “${profName(profile)}”.`,
@@ -522,13 +540,13 @@ function renderPotential(h){
   const r=(h.rsrp||{}).median,bands=Object.keys(h.bands||{}),nb=bands.length,low=h.low_band_pct>0,g5=h.seen_5g;
   const b=[];
   b.push(g5
-    ?L(`<b>5G</b>: seen here — a 5G router (e.g. ZTE G5C) could be a real jump over LTE.`,`<b>5G</b>: visto qui — un router 5G (es. ZTE G5C) potrebbe essere un vero salto rispetto all'LTE.`)
+    ?L(`<b>5G</b>: seen here — a 5G router could be a real jump over LTE.`,`<b>5G</b>: visto qui — un router 5G potrebbe essere un vero salto rispetto all'LTE.`)
     :L(`<b>5G</b>: never seen (LTE only) — a 5G router's 5G edge would not apply here; you'd stay on LTE.`,`<b>5G</b>: mai visto (solo LTE) — il vantaggio 5G di un router qui non si applicherebbe; resteresti su LTE.`));
   b.push(nb>=2
     ?L(`<b>Bands</b>: ${esc(bands.join(", "))} (${nb}) — a router with carrier aggregation could combine them for more bandwidth than a phone (one band at a time).`,`<b>Bande</b>: ${esc(bands.join(", "))} (${nb}) — un router con carrier aggregation potrebbe combinarle per più banda di un telefono (una banda per volta).`)
     :L(`<b>Bands</b>: ${esc(bands.join(", "))||"—"} — little aggregation opportunity.`,`<b>Bande</b>: ${esc(bands.join(", "))||"—"} — poca opportunità di aggregazione.`));
   b.push(low
-    ?L(`<b>Low-band 800 present</b> ${h.low_band_pct}% of the time — good reach; a directional external antenna aimed at the tower would mainly raise SINR (speed & stability).`,`<b>Banda bassa 800 presente</b> nel ${h.low_band_pct}% del tempo — buona portata; un'antenna esterna direzionale verso il ripetitore alzerebbe soprattutto il SINR (velocità e stabilità).`)
+    ?L(`<b>Low band (700/800 MHz) present</b> ${h.low_band_pct}% of the time — good reach; a directional external antenna aimed at the tower would mainly raise SINR (speed & stability).`,`<b>Banda bassa (700/800 MHz) presente</b> nel ${h.low_band_pct}% del tempo — buona portata; un'antenna esterna direzionale verso il ripetitore alzerebbe soprattutto il SINR (velocità e stabilità).`)
     :L(`<b>No low-band</b> — an external antenna could help catch it and improve reach.`,`<b>Nessuna banda bassa</b> — un'antenna esterna potrebbe aiutare a prenderla e migliorare la portata.`));
   if(r!=null){
     const est=r<=-105?L("weak signal → an external antenna could add a lot (often +5–15 dB, roughly 1.5–3× throughput when the link is the bottleneck).","segnale debole → un'antenna esterna potrebbe aggiungere parecchio (spesso +5–15 dB, grossomodo 1,5–3× di throughput quando il collo di bottiglia è il link).")
@@ -536,8 +554,8 @@ function renderPotential(h){
       :L("already strong → little to gain on the link itself; a better device mostly helps distribution.","già forte → poco da guadagnare sul link; un apparato migliore aiuta soprattutto la distribuzione.");
     b.push(L(`<b>Antenna</b>: typical signal ${r} dBm — ${est}`,`<b>Antenna</b>: segnale tipico ${r} dBm — ${est}`));
   }
-  b.push(L(`<b>WiFi 6 / AX1800</b>: LAN side only — it serves many devices (your 7 + 2 Netflix) in the house better, but does NOT add mobile bandwidth.`,`<b>WiFi 6 / AX1800</b>: solo lato LAN — serve meglio tanti dispositivi (i tuoi 7 + 2 Netflix) in casa, ma NON aggiunge banda mobile.`));
-  b.push(L(`<i>Note: the phone doesn't report SINR — to confirm an antenna's gain, check the router's own admin page (it shows SINR) at the same spot.</i>`,`<i>Nota: il telefono non riporta il SINR — per confermare il guadagno dell'antenna, guarda la pagina admin del router (mostra il SINR) nello stesso punto.</i>`));
+  b.push(L(`<b>Wi-Fi 6</b>: helps on the house side only — many devices at once are served better, but it does NOT add mobile bandwidth.`,`<b>Wi-Fi 6</b>: aiuta solo dentro casa — tanti dispositivi insieme sono serviti meglio, ma NON aggiunge banda mobile.`));
+  b.push(L(`<i>Note: many phones do not report SINR. To confirm an antenna's gain, check the SINR on the router's own admin page at the same spot.</i>`,`<i>Nota: molti telefoni non riportano il SINR. Per confermare il guadagno di un'antenna, guarda il SINR nella pagina admin del router nello stesso punto.</i>`));
   let lvl,txt;
   if(g5){lvl="good";txt=L("HIGH (5G available)","ALTO (5G disponibile)");}
   else if(r!=null&&r<=-105){lvl="good";txt=L("HIGH (weak signal — antenna would help)","ALTO (segnale debole — l'antenna aiuterebbe)");}
@@ -577,20 +595,39 @@ function fmtAge(s){
 
 async function loadCollectorStatus(){
   try{
-    const headers={};const tok=localStorage.getItem("pw_token");if(tok)headers["X-Token"]=tok;
-    const r=await fetch("/data",{cache:"no-store",headers});
+    const r=await authFetch("/data");
     if(!r.ok)throw new Error("status request failed");
     const d=await r.json();setCollectorStatus(!!d.reachable,d.age_s);
   }catch(e){setCollectorStatus(false);}
 }
 
+// without the token (opened from another device) ask once for all the requests
+// in flight, reuse an answer given meanwhile, and stop asking if dismissed
+let tokenDeclined=false,tokenAsk=null;
+function askToken(){
+  if(tokenDeclined)return Promise.resolve(null);
+  if(!tokenAsk)tokenAsk=new Promise(res=>setTimeout(()=>{
+    const t=(prompt(L("Collector token (on the PC, in collector/data/config.json):","Token del collector (sul PC, in collector/data/config.json):"))||"").trim();
+    if(t)localStorage.setItem("pw_token",t);else tokenDeclined=true;
+    tokenAsk=null;res(t||null);},0));
+  return tokenAsk;
+}
+async function authFetch(url){
+  const headers={};const tok=localStorage.getItem("pw_token");if(tok)headers["X-Token"]=tok;
+  let r=await fetch(url,{cache:"no-store",headers});
+  if(r.status===403&&(await r.clone().text())==="bad token"){
+    const now=localStorage.getItem("pw_token");
+    const t=(now&&now!==tok)?now:await askToken();
+    if(t)r=await fetch(url,{cache:"no-store",headers:{"X-Token":t}});
+  }
+  return r;
+}
 let loadSeq=0;   // ignore responses for a window that is no longer selected
 async function load(){
   const my=++loadSeq;
   try{
-    const headers={};const tok=localStorage.getItem("pw_token");if(tok)headers["X-Token"]=tok;
-    let r=await fetch(`/history?days=${days}`,{cache:"no-store",headers});
-    if(r.status===403){const t=prompt(L("Collector token (on the PC, in collector/data/config.json):","Token del collector (sul PC, in collector/data/config.json):"));if(t){localStorage.setItem("pw_token",t);return load();}return;}
+    const r=await authFetch(`/history?days=${days}`);
+    if(r.status===403){$("sub").textContent=L("token needed: reload the page","serve il token: ricarica la pagina");return;}
     const h=await r.json();if(my!==loadSeq)return;last=h;render();
   }catch(e){$("sub").textContent=L("collector offline","collector offline");}
 }

@@ -8,7 +8,7 @@ connessione reale giorno e notte e manda tutto al PC di casa, dove una piccola
 dashboard ti dà un verdetto chiaro prima di scegliere una SIM, un contratto o
 un router 4G/5G.
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-success)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -31,7 +31,7 @@ dopo: non si perde niente.
 ## Avvio rapido
 
 Servono [Tailscale](https://tailscale.com) su entrambi i dispositivi (gratis,
-stesso account) e Python 3.9+ sul PC.
+stesso account) e Python 3.10+ sul PC.
 
 **1. Sul PC**: avvia il collector.
 

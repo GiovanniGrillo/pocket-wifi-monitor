@@ -98,6 +98,7 @@ client asks for it.
 | `/recent?n=&days=&meta=1` | GET | the last samples, compacted for the tables |
 | `/control` | GET / POST | remote stop flag and stress-test command |
 | `/pair` | POST | a new pairing code, with its link, command and QR code (SVG) |
+| `/pair` | GET | how far the phone got: `waiting`, `opened`, `installing`, `connected` or `expired` |
 | `/p/<code>` | GET | the page the phone opens from the QR code |
 | `/p/<code>/install.sh` | GET | the phone installer, with this collector's address and token |
 | `/agent/<file>` | GET | the agent files the phone installs and updates from |

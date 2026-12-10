@@ -276,6 +276,24 @@ class PairingTests(HttpGateTests):
         finally:
             collector.Handler._authorized = orig
 
+    def test_pairing_progress_follows_the_phone(self):
+        p = self.pair()
+        self.assertTrue(set(p["code"]) <= set(collector._PAIR_ALPHABET))   # easy to type
+        step = lambda: json.loads(self.req("GET", "/pair")[1])["step"]
+        self.assertEqual(step(), "waiting")
+        self.req("GET", f"/p/{p['code']}")
+        self.assertEqual(step(), "opened")
+        self.req("GET", f"/p/{p['code']}/install.sh")
+        self.assertEqual(step(), "installing")
+        from datetime import datetime, timezone
+        sample = {"timestamp": datetime.now(timezone.utc).isoformat(), "source": "new-phone", "sig_rsrp": -90}
+        self.req("POST", "/ingest", json.dumps(sample), {"Content-Type": "application/json"})
+        self.assertEqual(step(), "connected")
+        self.req("GET", f"/p/{p['code']}")                 # never goes back
+        self.assertEqual(step(), "connected")
+        collector._pair["until"] = 0
+        self.assertEqual(step(), "expired")
+
     def test_agent_files_whitelist(self):
         st, body = self.req("GET", "/agent/phone_agent.py")
         self.assertEqual(st, 200)
@@ -288,6 +306,28 @@ class PairingTests(HttpGateTests):
         st, body = self.req("GET", "/agent/phone_agent.py", headers={"Accept-Encoding": "gzip"})
         self.assertEqual(st, 200)
         self.assertIn(b"def main", gz.decompress(body))
+
+
+class LiveViewTests(HttpGateTests):
+    """/data is what the Overview shows as "now"."""
+
+    def post(self, sample):
+        return self.req("POST", "/ingest", json.dumps(sample), {"Content-Type": "application/json"})
+
+    def test_late_old_sample_does_not_turn_the_phone_offline(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        self.post({"timestamp": now.isoformat(), "source": "phone", "sig_rsrp": -90})
+        self.post({"timestamp": (now - timedelta(days=2)).isoformat(), "source": "phone", "sig_rsrp": -111})
+        d = json.loads(self.req("GET", "/data")[1])
+        self.assertTrue(d["reachable"])
+        self.assertEqual(d["fields"]["sig_rsrp"], -90)
+
+    def test_missing_timestamp_means_now(self):
+        st, _ = self.post({"timestamp": None, "source": "phone-null-ts", "sig_rsrp": -95})
+        self.assertEqual(st, 200)
+        rows = json.loads(self.req("GET", "/recent?n=50&days=1")[1])
+        self.assertTrue(any(r["rsrp"] == -95 for r in rows))
 
 
 class TokenTests(unittest.TestCase):

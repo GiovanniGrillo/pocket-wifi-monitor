@@ -12,9 +12,9 @@
   :root{
     /* minimal editorial palette: warm neutral, one desaturated data trio */
     --bg:#f1f0ec; --app:#ffffff; --panel:#ffffff; --panel-2:#f6f5f1; --line:#e4e2db; --line-strong:#d6d3ca;
-    --ink:#1b1a17; --muted:#6a6760; --faint:#9c978c; --ink-pill:#1b1a17; --pill-ink:#f1f0ec;
-    --ok:#3f7d54; --ok2:#2a5a3b; --warn:#b5862f; --bad:#b5524b; --bad2:#8c3f3a;
-    --blue:#5b6ca8; --green:#3f7d54; --pink:#a85b7a; --amber:#f59e0b;
+    --ink:#1b1a17; --muted:#5d5a54; --faint:#716c64; --ink-pill:#1b1a17; --pill-ink:#f1f0ec;
+    --ok:#377049; --ok2:#2a5a3b; --warn:#b5862f; --warn-text:#856220; --bad:#a3473f; --bad2:#8c3f3a;
+    --blue:#5b6ca8; --green:#377049; --pink:#a85b7a; --amber:#f59e0b;
     --radius:14px; --radius-sm:10px;
     --shadow:0 1px 2px rgba(20,18,14,.03), 0 4px 16px rgba(20,18,14,.05);
     --sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -22,13 +22,13 @@
   }
   @media (prefers-color-scheme:dark){
     :root:not([data-theme="light"]){--bg:#141310;--app:#1b1a16;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-strong:#3a382f;
-      --ink:#ece9e1;--muted:#9c978c;--faint:#6a6760;--ink-pill:#ece9e1;--pill-ink:#141310;
-      --ok:#6aa77f;--ok2:#9ccaa9;--warn:#d2a24e;--bad:#cf6f67;--bad2:#b5524b;--green:#6aa77f;--blue:#8f9cc8;
+      --ink:#ece9e1;--muted:#9c978c;--faint:#8d887e;--ink-pill:#ece9e1;--pill-ink:#141310;
+      --ok:#6aa77f;--ok2:#9ccaa9;--warn:#d2a24e;--warn-text:#d2a24e;--bad:#cf6f67;--bad2:#b5524b;--green:#6aa77f;--blue:#8f9cc8;
       --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.33);}
   }
   :root[data-theme="dark"]{--bg:#141310;--app:#1b1a16;--panel:#1b1a16;--panel-2:#201e19;--line:#2d2b25;--line-strong:#3a382f;
-    --ink:#ece9e1;--muted:#9c978c;--faint:#6a6760;--ink-pill:#ece9e1;--pill-ink:#141310;
-    --ok:#6aa77f;--ok2:#9ccaa9;--warn:#d2a24e;--bad:#cf6f67;--bad2:#b5524b;--green:#6aa77f;--blue:#8f9cc8;
+    --ink:#ece9e1;--muted:#9c978c;--faint:#8d887e;--ink-pill:#ece9e1;--pill-ink:#141310;
+    --ok:#6aa77f;--ok2:#9ccaa9;--warn:#d2a24e;--warn-text:#d2a24e;--bad:#cf6f67;--bad2:#b5524b;--green:#6aa77f;--blue:#8f9cc8;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.33);}
   *{box-sizing:border-box;}
   html{scroll-behavior:smooth;}
@@ -83,17 +83,17 @@
   .ghost.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line));}
   .ghost.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,var(--line));}
   .ghost:disabled{opacity:.5;cursor:default;}
-  :focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 55%,transparent);outline-offset:2px;}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 
   .pill{font-size:11.5px;font-weight:600;padding:5px 11px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:7px;background:var(--panel);}
   .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);}
   .pill.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,var(--line));} .pill.ok .dot{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent);}
-  .pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 30%,var(--line));} .pill.warn .dot{background:var(--warn);}
+  .pill.warn{color:var(--warn-text);border-color:color-mix(in srgb,var(--warn) 30%,var(--line));} .pill.warn .dot{background:var(--warn);}
   .pill.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,var(--line));} .pill.bad .dot{background:var(--bad);}
 
   /* ---- banners ---- */
   .banner{display:none;align-items:center;gap:11px;margin-bottom:14px;background:color-mix(in srgb,var(--warn) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 30%,var(--line));border-left:3px solid var(--warn);border-radius:var(--radius-sm);padding:12px 15px;font-size:12.5px;}
-  .banner.show{display:flex;} .banner > div{flex:1;min-width:0;overflow-wrap:anywhere;} .banner b{color:var(--warn);font-weight:700;}
+  .banner.show{display:flex;} .banner > div{flex:1;min-width:0;overflow-wrap:anywhere;} .banner b{color:var(--warn-text);font-weight:700;}
   .banner.alarm{background:color-mix(in srgb,var(--bad) 8%,var(--panel));border-color:color-mix(in srgb,var(--bad) 30%,var(--line));border-left-color:var(--bad);} .banner.alarm b{color:var(--bad);}
   .banner svg{flex:none;color:var(--warn);}
   .banner code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap;}
@@ -152,7 +152,7 @@
   .hero-num{font-size:34px;font-weight:800;letter-spacing:-1.4px;line-height:1;}
   .stale #liveGrid{opacity:.45;transition:opacity .2s;}
   svg.batt-ic{display:inline-block;width:20px;height:11px;vertical-align:-1px;margin-right:3px;}
-  .q{display:inline;} .q.q-excellent,.q.q-good{color:var(--ok);} .q.q-fair{color:var(--warn);} .q.q-poor,.q.q-very_poor{color:var(--bad);}
+  .q{display:inline;} .q.q-excellent,.q.q-good{color:var(--ok);} .q.q-fair{color:var(--warn-text);} .q.q-poor,.q.q-very_poor{color:var(--bad);}
   .q.q-none{color:var(--faint);}
   .btn-wide{margin-top:14px;width:100%;justify-content:center;}
   .settings-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;align-items:start;}
@@ -163,6 +163,7 @@
   svg{display:block;width:100%;height:auto;}
   .chartwrap{position:relative;touch-action:none;}
   #rsrpChart{cursor:crosshair;}
+  #rsrpLegend{min-height:1.6em;}
   .charttip{position:absolute;left:0;top:0;pointer-events:none;z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:7px 10px;font-size:11.5px;line-height:1.45;white-space:nowrap;transform:translate(-50%,calc(-100% - 10px));}
   .charttip .tw{font-weight:700;color:var(--ink);} .charttip .tv{font-family:var(--mono);color:var(--ink);} .charttip .tm{color:var(--faint);}
   .legend{font-size:11px;color:var(--faint);margin-top:8px;}
@@ -194,7 +195,7 @@
   .tbl-empty{text-align:center;color:var(--faint);padding:22px 0;}
   .tbadge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;}
   .tbadge.b-ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);}
-  .tbadge.b-warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 15%,transparent);}
+  .tbadge.b-warn{color:var(--warn-text);background:color-mix(in srgb,var(--warn) 15%,transparent);}
   .tbadge.b-bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 13%,transparent);}
   .pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;font-size:12px;color:var(--muted);}
   .pager button{font:inherit;font-size:14px;line-height:1;width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;}
@@ -224,10 +225,11 @@
   .side-pref svg{display:block;}
   /* onboarding + "Add phone" dialog */
   .onboard{display:flex;align-items:center;gap:18px;justify-content:space-between;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px 22px;margin-bottom:16px;}
-  .onboard[hidden]{display:none;}
+  [hidden]{display:none !important;}
   .onboard h2{margin:0 0 4px;font-size:16px;}
   .onboard p{margin:0;color:var(--muted);font-size:13px;max-width:60ch;}
-  .ob-btn{font-size:13px;padding:9px 16px;color:var(--ink);}
+  button.ghost.ob-btn{font-size:13.5px;padding:10px 18px;color:var(--bg);background:var(--ink);border-color:var(--ink);}
+  button.ghost.ob-btn:hover{color:var(--bg);background:var(--ink);opacity:.88;}
   .pairdlg{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);padding:0;width:min(760px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.25);}
   .pairdlg::backdrop{background:rgba(20,18,14,.45);}
   .pair-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 6px;}
@@ -246,9 +248,20 @@
   @media (prefers-reduced-motion:reduce){
     body,.sidebar,.topbar,.overview-range,.side-foot,.pill,.banner,.kpi,.card,.menu,.charttip,.status-options,.iconbtn,.pager button,.scrim{transition:none;}
   }
+  /* keyboard: jump past the sidebar */
+  .skip{position:absolute;left:-9999px;top:8px;z-index:100;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none;}
+  .skip:focus{left:8px;}
+  /* theme / language buttons: big enough to hit (WCAG 2.2: 24px minimum) */
+  .side-pref{min-width:32px;min-height:32px;}
+  @media (max-width:900px){
+    .side-link{height:44px;}
+    .seg button,.toggle button{min-height:36px;}
+    .pager button{min-width:40px;min-height:40px;}
+  }
 </style>
 </head>
 <body>
+<a class="skip" id="skipLink" href="#top">Skip to content</a>
 <div class="shell" id="app">
   <div class="scrim" id="scrim"></div>
   <aside class="sidebar" id="sidebar">
@@ -280,7 +293,7 @@
       </div>
     </header>
 
-    <div class="overview-range">
+    <div class="overview-range needs-data">
       <span class="overview-range-label" id="rangeLabel">Window</span>
       <div class="seg" id="rangeSeg" aria-label="Overview time range">
         <button data-d="1" class="on" id="range24">24 hours</button><button data-d="7" id="range7">7 days</button><button data-d="30" id="range30">30 days</button><button data-d="365" id="rangeAll">all time</button>
@@ -296,10 +309,10 @@
     <div class="banner" id="alertBanner"></div>
 
     <!-- KPI row -->
-    <div class="kpis" id="kpiRow"></div>
+    <div class="kpis needs-data" id="kpiRow"></div>
 
     <!-- charts -->
-    <div class="grid">
+    <div class="grid needs-data">
       <section class="card c-8">
         <div class="card-head">
           <div><h2 data-i18n="chart_title">Signal over time</h2><p class="hint" data-i18n="chart_hint">Hover the line for exact values.</p></div>
@@ -320,7 +333,7 @@
     </div>
 
     <!-- realtime detail cards -->
-    <div class="grid" id="liveGrid">
+    <div class="grid needs-data" id="liveGrid">
       <section class="card c-3">
         <div class="card-head"><h2 data-i18n="signal">Signal</h2></div>
         <div class="sig-top">
@@ -383,7 +396,7 @@
     </div>
 
     <!-- data table -->
-    <section class="card" id="dataSection">
+    <section class="card needs-data" id="dataSection">
       <div class="card-head">
         <div><h2 data-i18n="tbl_title">Recent samples</h2><p class="hint" data-i18n="tbl_hint">Latest readings from the phone.</p></div>
         <div class="table-tools">
@@ -425,7 +438,7 @@ let paused = false, timer = null;
 const REFRESH = 3000;
 const dash = v => (v === undefined || v === null || v === "") ? null : v;
 
-let lang = localStorage.getItem("pw_lang") || "en";
+let lang = localStorage.getItem("pw_lang") || ((navigator.language || "").toLowerCase().startsWith("it") ? "it" : "en");
 const T = {
   en:{nav_overview:"Overview",nav_analytics:"Analytics",nav_data:"Data",nav_add:"Add phone",
       ob_title:"No phone connected yet",ob_text:"Turn an Android phone with a SIM into a sensor: scan a QR code, paste one command, done.",ob_btn:"＋ Add a phone",range_all:"all",
@@ -479,7 +492,7 @@ const T = {
       alarm_stopped:s=>"<b>Sensore fermato.</b> L'agente sul telefono è terminato dopo uno stop remoto e non si riavvia da qui. "+(s?"Prima premi <b>Riprendi sensore</b> (in alto a destra) per togliere lo stop, poi riavvialo":"Riavvialo")+" in Termux con <code>bash ~/.pocket-wifi/start.sh</code>.",
       warn_hot:t=>`<b>Temperatura alta:</b> ${t}°C — monitoraggio attivo; si fermerà se continua a salire.`,
       qlbl:"qualità LTE (RSRP/SINR)",qnone:"nessuna misura",no_sig:"nessun dato segnale",yes:"sì",no:"no",updating:"aggiornamento ogni 3 s",paused:"in pausa",
-      chart_nosig:"segnale non riportato (schermo spento)",daily_median:"media giornaliera",hourly_median:"media oraria",
+      chart_nosig:"segnale non riportato (schermo spento)",daily_median:"mediana giornaliera",hourly_median:"mediana oraria",
       stop:"Ferma sensore",resume_sensor:"Riprendi sensore",run_stress:"▶ Avvia stress test",running:"⏳ in esecuzione…",
       budget_prompt:"Dati massimi per il test, in MB (dura 15 s e può usarne meno):",token_prompt:"Token del collector (sul PC, in collector/data/config.json):",confirm_stop:"Fermare il sensore sul telefono? Si chiude entro un ciclo e si potrà riavviare solo a mano da Termux sul telefono.",
       run_a_test:"lancia un test",under_load:"sotto carico",ago_s:n=>`${n} s fa`,ago_m:n=>`${n} min fa`,
@@ -504,6 +517,7 @@ function applyStatic(){
   $("langBtn").textContent = lang === "it" ? "EN" : "IT";
   syncThemeBtn();
   $("rangeLabel").textContent = L("Window","Finestra");
+  $("skipLink").textContent = L("Skip to content","Vai al contenuto");
   $("range24").textContent = L("24 hours","24 ore");
   $("range7").textContent = L("7 days","7 giorni");
   $("range30").textContent = L("30 days","30 giorni");
@@ -528,8 +542,19 @@ function renderAlert(f){
 
 function render(d){
   const f = (d && d.fields) || {};
-  $("onboard").hidden = !!(d && d.age_s != null);
-  if ($("pairDlg").open) pairProgress(d);
+  const ever = !!(d && d.age_s != null);      // has any phone ever reported?
+  // first run: only the welcome card, no empty charts and nothing to stop
+  $("onboard").hidden = ever;
+  document.querySelectorAll(".needs-data").forEach(el => { el.hidden = !ever; });
+  $("ctrlBtn").hidden = !ever && !ctrlStopped;
+  if (!ever){
+    $("heroOp").textContent = "Pocket-WiFi";
+    $("heroNet").textContent = L("no phone yet", "nessun telefono");
+    $("sub").textContent = L("add one to start measuring", "aggiungine uno per iniziare a misurare");
+    $("c_age").textContent = L("no data yet", "nessun dato");
+    setPill("bad", tr().unreachable);
+    return;
+  }
   renderAlert(f);
   $("c_age").textContent = (d && d.age_s!=null) ? L("last data ","ultimo dato ") + fmtDur(d.age_s) + L(" ago"," fa") : L("no data yet","nessun dato");
   $("app").classList.toggle("stale", !d || !d.reachable);
@@ -584,7 +609,7 @@ function render(d){
   cHttp.style.color = (code==204||code==200) ? "var(--ok)" : (f.http_ok===false ? "var(--bad)" : "");
   const ms = dash(f.http_ms); const cLat = $("c_lat");
   cLat.textContent = ms != null ? ms+" ms" : "—";
-  cLat.style.color = ms==null ? "" : (ms<150?"var(--ok)":ms<400?"var(--warn)":"var(--bad)");
+  cLat.style.color = ms==null ? "" : (ms<150?"var(--ok)":ms<400?"var(--warn-text)":"var(--bad)");
   $("c_ok").textContent = f.http_ok===true ? tr().yes : (f.http_ok===false ? tr().no : "—");
   $("c_ok").style.color = f.http_ok===true ? "var(--ok)" : (f.http_ok===false ? "var(--bad)" : "");
   $("c_link").textContent = conn==="connected" ? tr().connected : (dash(conn) || "—");
@@ -594,7 +619,7 @@ function render(d){
   $("f_batt").innerHTML = batt != null ? battSvg(Number(batt)||0, plugged)+" "+esc(batt)+"%" : "—";
   const tp = dash(f.batt_temp); const tEl = $("f_temp");
   tEl.textContent = tp != null ? tp+" °C" : "—";
-  tEl.style.color = (tp!=null && tp>=44) ? "var(--bad)" : (tp!=null && tp>=40) ? "var(--warn)" : "";
+  tEl.style.color = (tp!=null && tp>=44) ? "var(--bad)" : (tp!=null && tp>=40) ? "var(--warn-text)" : "";
   $("f_sim").textContent = tr().sim[f.sim_status] || dash(f.sim_status) || "—";
   const up = dash(f.agent_uptime_s);
   $("f_uptime").textContent = up != null ? fmtDur(Math.round(Number(up) + (d.age_s || 0))) : "—";
@@ -647,7 +672,7 @@ function renderKpis(h){
 }
 
 /* ---------- main chart (interactive) ---------- */
-let rsrpPts = [], rsrpBucket = "hour";
+let rsrpPts = [], rsrpBucket = "hour", rsrpW = 800;
 // same thresholds as agent/bands.py classify_signal
 function sigWord(rsrp){ if(rsrp==null) return "—"; return tr().q[rsrp>=-80?"excellent":rsrp>=-90?"good":rsrp>=-100?"fair":rsrp>=-110?"poor":"very_poor"]; }
 function fmtTick(t,span){ const d=new Date(t), loc=lang==="it"?"it-IT":"en-GB";
@@ -655,7 +680,9 @@ function fmtTick(t,span){ const d=new Date(t), loc=lang==="it"?"it-IT":"en-GB";
   if(rsrpBucket==="day") return day;
   return span>86400e3 ? `${day} ${hh}h` : hh; }
 function renderChart(h){
-  const s=(h&&h.series)||[],W=800,H=220,padL=40,padR=12,padT=10,padB=28,yMin=-120,yMax=-70;
+  // drawn at the chart's real width: on a phone the labels stay 10px, not shrunk to 4px
+  const svgEl=$("rsrpChart"); rsrpW=Math.max(300,Math.round(svgEl.clientWidth||800)); svgEl.setAttribute("viewBox",`0 0 ${rsrpW} 220`);
+  const s=(h&&h.series)||[],W=rsrpW,H=220,padL=40,padR=12,padT=10,padB=28,yMin=-120,yMax=-70;
   rsrpBucket=(h&&h.bucket)||"hour";
   // x is real time, so missing buckets show up as gaps instead of being squeezed out
   const ts=s.map(p=>new Date(p.t).getTime()), t0=ts[0], t1=ts[ts.length-1], span=t1-t0;
@@ -685,13 +712,13 @@ function renderChart(h){
     else{ const cy=y(p.rsrp_median); g+=`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.2" fill="var(--ink)"/>`; rsrpPts.push({cx,cy,p}); }});
   g+=`<line id="rsrpCross" x1="0" y1="${padT}" x2="0" y2="${baseY}" stroke="var(--faint)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`;
   g+=`<circle id="rsrpDot" r="3.4" fill="none" stroke="var(--ink)" stroke-width="1.6" visibility="hidden"/>`;
-  $("rsrpChart").innerHTML = s.length ? g : `<text x="400" y="110" fill="var(--faint)" font-size="13" text-anchor="middle">${L("no data yet","ancora nessun dato")}</text>`;
+  $("rsrpChart").innerHTML = s.length ? g : `<text x="${W/2}" y="110" fill="var(--faint)" font-size="13" text-anchor="middle">${L("no data yet","ancora nessun dato")}</text>`;
   $("rsrpLegend").textContent = s.length ? (rsrpBucket==="day"?tr().daily_median:tr().hourly_median) : "";
 }
 function rsrpHover(ev){
   if(!rsrpPts.length) return;
   const svg=$("rsrpChart"),r=svg.getBoundingClientRect();
-  const vbX=(ev.clientX-r.left)/r.width*800;
+  const vbX=(ev.clientX-r.left)/r.width*rsrpW;
   let best=null,bd=1e9; for(const pt of rsrpPts){const d=Math.abs(pt.cx-vbX);if(d<bd){bd=d;best=pt;}}
   if(!best) return;
   const cross=$("rsrpCross"); if(cross){cross.setAttribute("x1",best.cx.toFixed(1));cross.setAttribute("x2",best.cx.toFixed(1));cross.setAttribute("visibility","visible");}
@@ -706,7 +733,7 @@ function rsrpHover(ev){
   tip.innerHTML=`<div class="tw">${when}</div>${sigLine}<br><span class="tm">${p.n} ${L("samples","campioni")} · ${L("data ok","dato ok")} ${p.ok_rate}%</span>`;
   tip.hidden=false;
   const wrapR=$("rsrpWrap").getBoundingClientRect();
-  const half=tip.offsetWidth/2, tx=(best.cx/800)*r.width+(r.left-wrapR.left);
+  const half=tip.offsetWidth/2, tx=(best.cx/rsrpW)*r.width+(r.left-wrapR.left);
   tip.style.left=Math.max(half,Math.min(wrapR.width-half,tx)).toFixed(1)+"px";
   tip.style.top=((best.cy/220)*r.height+(r.top-wrapR.top)).toFixed(1)+"px";
 }
@@ -738,7 +765,7 @@ function runSuffix(r){
   if(!r.n||r.n<2) return "";
   const e=r.t_end?new Date(r.t_end).toLocaleTimeString(lang,{hour:"2-digit",minute:"2-digit"}):"";
   const tip=lang==="it"?`${r.n} campioni simili fusi in uno`:`${r.n} similar samples merged into one`;
-  return ` <span title="${tip}" style="opacity:.6">${e?"→ "+e+" ":""}×${r.n}</span>`;
+  return ` <span title="${tip}" style="opacity:.75">${e?"→ "+e+" ":""}×${r.n}</span>`;
 }
 function statusOf(r){ if(r.http_ok===false) return "offline"; if(r.rsrp==null||r.rsrp==="") return "nosignal"; return "online"; }
 function renderTable(){
@@ -763,7 +790,9 @@ function renderTable(){
 
 /* ---------- realtime loop ---------- */
 async function tick(){
-  try { const r = await privateFetch("/data", {cache:"no-store"}); lastData = await r.json(); render(lastData); }
+  try { const r = await privateFetch("/data", {cache:"no-store"});
+    if (r.status === 403){ setPill("bad", L("token needed: reload the page","serve il token: ricarica la pagina")); return; }
+    lastData = await r.json(); render(lastData); }
   catch (e) { setPill("bad", L("collector offline","collector offline")); }
 }
 function loop(){ if(!paused) tick(); timer = setTimeout(loop, REFRESH); }
@@ -818,14 +847,28 @@ function renderStress(s){
   $("st_status").textContent = pending ? tr().pending(s.stress) : "";
 }
 
+// Opened from another device without the token: ask once (all the polling
+// requests share the same question) and, if dismissed, stop asking until reload.
+let tokenAsk = null, tokenDeclined = false;
+function askToken(){
+  if (tokenDeclined) return Promise.resolve(null);
+  if (!tokenAsk) tokenAsk = new Promise(res => setTimeout(() => {
+    const t = (prompt(tr().token_prompt) || "").trim();
+    if (t) localStorage.setItem("pw_token", t); else tokenDeclined = true;
+    tokenAsk = null; res(t || null);
+  }, 0));
+  return tokenAsk;
+}
 async function privateFetch(path, options = {}){
   const headers = new Headers(options.headers || {});
   const tok = localStorage.getItem("pw_token");
   if (tok) headers.set("X-Token", tok);
   let response = await fetch(path, {...options, headers});
-  if (response.status === 403){
-    const entered = prompt(tr().token_prompt);
-    if (entered){ localStorage.setItem("pw_token", entered); headers.set("X-Token", entered); response = await fetch(path, {...options, headers}); }
+  // only a wrong/missing token is worth asking about (not e.g. a refused network)
+  if (response.status === 403 && (await response.clone().text()) === "bad token"){
+    const now = localStorage.getItem("pw_token");              // typed meanwhile for another request?
+    const entered = (now && now !== tok) ? now : await askToken();
+    if (entered){ headers.set("X-Token", entered); response = await fetch(path, {...options, headers}); }
   }
   return response;
 }
@@ -837,8 +880,8 @@ $("ctrlBtn").addEventListener("click", ()=>{ if(!ctrlStopped && !confirm(tr().co
 $("stressBtn").addEventListener("click", async ()=>{
   const mb = parseInt(prompt(tr().budget_prompt, "50"), 10);
   if (!mb || mb < 1) return;
-  await privateFetch("/control", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({stress:{budget_mb: mb, streams: 3, secs: 15}})});
+  try { await privateFetch("/control", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({stress:{budget_mb: mb, streams: 3, secs: 15}})}); } catch (e) {}
   refreshCtrl();
 });
 
@@ -879,6 +922,7 @@ $("tblPrev").addEventListener("click", ()=>{ tblPage--; renderTable(); });
 $("tblNext").addEventListener("click", ()=>{ tblPage++; renderTable(); });
 $("rsrpChart").addEventListener("pointermove", rsrpHover);
 $("rsrpChart").addEventListener("pointerleave", rsrpLeave);
+new ResizeObserver(() => { const w = Math.round($("rsrpChart").clientWidth); if (hist && w && Math.abs(w - rsrpW) > 2) renderChart(hist); }).observe($("rsrpChart"));
 $("rsrpChart").addEventListener("pointerdown", rsrpHover);
 
 // mobile sidebar
@@ -899,16 +943,17 @@ $("themeBtn").addEventListener("click", ()=>{
 syncThemeBtn();
 
 applyStatic();
+renderKpis({});                  // empty cards hold the space until the numbers arrive
+$("rsrpChart").setAttribute("viewBox", `0 0 ${Math.max(300, Math.round($("rsrpChart").clientWidth || 800))} 220`);
 $("footText").textContent = tr().updating;
 /* ---------- "Add phone": QR code + one command, generated by the collector ---------- */
-let pairOpenedAt = 0;
+let pairTimer = null, pairLast = "";
 async function openPair(){
   const dlg = $("pairDlg");
   $("pairTitle").textContent = L("Add a phone","Aggiungi un telefono");
   $("pairQr").innerHTML = ""; $("pairWait").textContent = ""; $("pairWait").className = "pair-wait";
   $("pairSteps").innerHTML = `<li>${L("Preparing…","Preparo…")}</li>`;
   if (!dlg.open) dlg.showModal();
-  pairOpenedAt = Date.now();
   let p;
   try { p = await (await privateFetch("/pair", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }
   catch (e) { $("pairSteps").innerHTML = `<li>${L("The collector is not answering.","Il collector non risponde.")}</li>`; return; }
@@ -921,16 +966,30 @@ async function openPair(){
   const fdroid = n => `<a href="https://f-droid.org/packages/${n}/" target="_blank" rel="noopener">`;
   $("pairSteps").innerHTML =
     `<li>${L("On the phone install","Sul telefono installa")} <b>Tailscale</b> ${L("(same account as this PC) and, from F-Droid,","(stesso account di questo PC) e, da F-Droid,")} ${fdroid("com.termux")}Termux</a>, ${fdroid("com.termux.api")}Termux:API</a>, ${fdroid("com.termux.boot")}Termux:Boot</a>.</li>`+
-    `<li>${L("Scan the QR code with the phone's camera: the page that opens has the command and a Copy button. Or type it in Termux:","Inquadra il QR code con la fotocamera del telefono: la pagina che si apre ha il comando e il pulsante Copia. Oppure scrivilo in Termux:")}<code>${esc(p.command)}</code><span class="hint">${L("Link valid for 30 minutes.","Link valido 30 minuti.")}</span></li>`+
+    `<li>${L("Scan the QR code with the phone's camera: the page that opens has the command and a Copy button. Or type it in Termux:","Inquadra il QR code con la fotocamera del telefono: la pagina che si apre ha il comando e il pulsante Copia. Oppure scrivilo in Termux:")}<code>${esc(p.command)}</code><span class="hint">${L("Link valid for 30 minutes.","Link valido 30 minuti.")} ${L("Already on the phone?","Sei già sul telefono?")} <a href="${esc(p.page)}" target="_blank" rel="noopener">${L("Open the setup page","Apri la pagina di installazione")}</a></span></li>`+
     `<li>${L("Keep the phone on the charger. It shows up here by itself.","Tieni il telefono in carica. Comparirà qui da solo.")}</li>`;
-  pairProgress(lastData);
+  showPairStep({step:"waiting"});
+  if (!pairTimer) pairTimer = setTimeout(pairPoll, 2000);
 }
-function pairProgress(d){
-  const w = $("pairWait"); if (!w || !$("pairQr").innerHTML) return;
-  const t = d && d.fields && Date.parse(d.fields.timestamp);
-  if (d && d.reachable && t && t > pairOpenedAt - 60000){
-    w.className = "pair-wait ok"; w.textContent = "✓ " + L("Phone connected: data is arriving.","Telefono collegato: i dati stanno arrivando.");
-  } else { w.className = "pair-wait"; w.textContent = "… " + L("Waiting for the phone","In attesa del telefono"); }
+// the collector follows the phone: QR page opened -> installer downloaded -> first data
+async function pairPoll(){
+  if (!$("pairDlg").open){ pairTimer = null; return; }
+  try { showPairStep(await (await privateFetch("/pair", {cache:"no-store"})).json()); } catch (e) {}
+  pairTimer = setTimeout(pairPoll, 2000);
+}
+function showPairStep(s){
+  const msg = {
+    waiting:   "… " + L("Waiting for the phone: scan the QR code.","In attesa del telefono: inquadra il QR code."),
+    opened:    "… " + L("Page opened on the phone: now paste the command in Termux.","Pagina aperta sul telefono: ora incolla il comando in Termux."),
+    installing:"… " + L("Installing on the phone (about a minute)…","Installazione sul telefono (circa un minuto)…"),
+    connected: "✓ " + L("Phone connected: data is arriving.","Telefono collegato: i dati stanno arrivando."),
+    expired:   L("This link has expired: close and press “Add phone” again.","Questo link è scaduto: chiudi e premi di nuovo “Aggiungi telefono”."),
+  }[s && s.step];
+  if (!msg) return;
+  $("pairWait").className = "pair-wait" + (s.step === "connected" ? " ok" : "");
+  $("pairWait").textContent = msg;
+  if (s.step === "connected" && pairLast !== "connected"){ loadAnalytics(); tick(); }   // show it at once
+  pairLast = s.step;
 }
 $("addPhone").addEventListener("click", e => { e.preventDefault(); closeNav(); openPair(); });
 $("obBtn").addEventListener("click", openPair);
