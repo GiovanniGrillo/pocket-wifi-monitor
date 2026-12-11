@@ -258,6 +258,8 @@
     .seg button,.toggle button{min-height:36px;}
     .pager button{min-width:40px;min-height:40px;}
   }
+  /* the dialog itself takes the focus when it opens: no ring on the close button for mouse users; Tab still reaches every control */
+  .pairdlg:focus-visible{outline:none;}
 </style>
 </head>
 <body>
@@ -426,7 +428,7 @@
   </main>
 </div>
 
-<dialog class="pairdlg" id="pairDlg" aria-labelledby="pairTitle">
+<dialog class="pairdlg" id="pairDlg" aria-labelledby="pairTitle" tabindex="-1">
   <div class="pair-head"><h2 id="pairTitle">Add a phone</h2><button class="pair-x" id="pairClose" type="button" aria-label="Close">✕</button></div>
   <div class="pair-body"><div class="pair-qr" id="pairQr"></div><ol class="pair-steps" id="pairSteps"></ol></div>
   <p class="pair-wait" id="pairWait" aria-live="polite"></p>
@@ -504,7 +506,7 @@ const T = {
 const tr = () => T[lang];
 const L = (en, it) => lang === "it" ? it : en;
 
-const PROFILES = {family:{mbps:15,latSoft:120,latHard:250},uhd4k:{mbps:30,latSoft:150,latHard:300},
+const PROFILES = {family:{mbps:15,latSoft:120,latHard:250},uhd4k:{mbps:32,latSoft:150,latHard:300},
   work:{mbps:8,latSoft:60,latHard:120},basic:{mbps:4,latSoft:200,latHard:400},custom:{mbps:10,latSoft:120,latHard:250}};
 function profileTarget(){ const id=localStorage.getItem("pw_profile")||"family"; return PROFILES[id]||PROFILES.family; }
 
@@ -953,7 +955,7 @@ async function openPair(){
   $("pairTitle").textContent = L("Add a phone","Aggiungi un telefono");
   $("pairQr").innerHTML = ""; $("pairWait").textContent = ""; $("pairWait").className = "pair-wait";
   $("pairSteps").innerHTML = `<li>${L("Preparing…","Preparo…")}</li>`;
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open){ dlg.showModal(); dlg.focus(); }
   let p;
   try { p = await (await privateFetch("/pair", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }
   catch (e) { $("pairSteps").innerHTML = `<li>${L("The collector is not answering.","Il collector non risponde.")}</li>`; return; }

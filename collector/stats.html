@@ -286,7 +286,7 @@ const dash=v=>(v===undefined||v===null||v==="")?null:v;
 let days=30,last=null,lang=localStorage.getItem("pw_lang")||((navigator.language||"").toLowerCase().startsWith("it")?"it":"en"),selectedDay=null;
 const L=(en,it)=>lang==="it"?it:en;
 
-const PROFILES={family:{mbps:15,latSoft:120,latHard:250},uhd4k:{mbps:30,latSoft:150,latHard:300},
+const PROFILES={family:{mbps:15,latSoft:120,latHard:250},uhd4k:{mbps:32,latSoft:150,latHard:300},
   work:{mbps:8,latSoft:60,latHard:120},basic:{mbps:4,latSoft:200,latHard:400},custom:{mbps:10,latSoft:120,latHard:250}};
 let profile=localStorage.getItem("pw_profile");if(!PROFILES[profile])profile="family";
 const profName=id=>({family:L("Family / streaming","Famiglia / streaming"),uhd4k:L("Streaming 4K","Streaming 4K"),
